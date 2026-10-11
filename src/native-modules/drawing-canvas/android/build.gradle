@@ -11,6 +11,8 @@ if (expoModulesCorePlugin.exists()) {
 
 android {
   namespace "expo.modules.drawingcanvas"
+  // libink is built with CMake; use the NDK the dev environment provides (devenv.nix)
+  ndkVersion rootProject.ext.has("ndkVersion") ? rootProject.ext.get("ndkVersion") : "27.1.12297006"
 
   compileSdkVersion safeExtGet("compileSdkVersion", 35)
 
