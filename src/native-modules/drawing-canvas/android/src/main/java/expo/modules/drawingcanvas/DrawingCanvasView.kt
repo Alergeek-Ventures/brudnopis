@@ -115,6 +115,8 @@ class DrawingCanvasView(
     // OnyxHelper is typed as Any? to avoid referencing SDK types.
     // Actual type is OnyxHelper, loaded lazily in initTouchHelper().
     private var onyxHelper: Any? = null
+    // Wave system: strokes rasterised by libink on both sides (see WaveInkHelper)
+    private var useWaveInk = false
 
     private val surfaceView = SurfaceView(context)
 
@@ -224,6 +226,21 @@ class DrawingCanvasView(
      */
     private fun initTouchHelper() {
         try {
+            if (WaveInkHelper.isAvailable()) {
+                // Wave system: the open ink daemon draws, and we render final strokes with the
+                // very same rasteriser (libink), so instant and stored strokes are identical.
+                useWaveInk = true
+                val helper = WaveInkHelper(
+                    surfaceView = surfaceView,
+                    onStrokeDrawn = { points -> handleStrokePoints(points) },
+                    onStrokeFinished = { refreshAfterStroke() },
+                )
+                helper.configure(strokePaint.strokeWidth, strokePaint.color,
+                    WaveInkHelper.styleStringToInt(currentStrokeStyle), surfaceView.width, surfaceView.height)
+                onyxHelper = helper
+                android.util.Log.i("DrawingCanvas", "WaveInkHelper initialized (raw drawing NOT started)")
+                return
+            }
             val helper = OnyxHelper(
                 surfaceView = surfaceView,
                 onStrokeDrawn = { points -> handleStrokePoints(points) },
@@ -252,7 +269,7 @@ class DrawingCanvasView(
      */
     fun startDrawing() {
         try {
-            val helper = onyxHelper as? OnyxHelper ?: return
+            val helper = onyxHelper as? PenHelper ?: return
             helper.openRawDrawing()
             android.util.Log.i("DrawingCanvas", "Raw drawing started")
         } catch (e: Throwable) {
@@ -289,7 +306,7 @@ class DrawingCanvasView(
      */
     fun pauseDrawing() {
         try {
-            val helper = onyxHelper as? OnyxHelper ?: return
+            val helper = onyxHelper as? PenHelper ?: return
             // Blit current bitmap to the SurfaceView BEFORE disabling raw drawing
             // so strokes remain visible when the e-ink screen unfreezes.
             drawBitmapToSurface()
@@ -306,7 +323,7 @@ class DrawingCanvasView(
      */
     fun resumeDrawing() {
         try {
-            val helper = onyxHelper as? OnyxHelper ?: return
+            val helper = onyxHelper as? PenHelper ?: return
             helper.setRawDrawingEnabled(true)
             android.util.Log.i("DrawingCanvas", "Raw drawing resumed")
         } catch (e: Throwable) {
@@ -327,7 +344,7 @@ class DrawingCanvasView(
         // stroke call. We render the complete stroke once in
         // refreshAfterStroke() instead. The SDK's own e-ink layer handles
         // the live preview, so the user still sees the stroke while drawing.
-        if (currentStrokeStyle != "fountain") {
+        if (currentStrokeStyle != "fountain" && !useWaveInk) {
             renderPointsToBitmap(points, strokePaint, currentStrokeStyle)
         }
         strokeCount++
@@ -345,6 +362,10 @@ class DrawingCanvasView(
     private fun renderPointsToBitmap(points: List<FloatArray>, paint: Paint, style: String = "pencil") {
         val canvas = bitmapCanvas ?: return
         if (points.isEmpty()) return
+        if (useWaveInk) {
+            renderWithInk(points, paint, style)
+            return
+        }
 
         if (style == "fountain") {
             renderFountainToBitmap(points, paint)
@@ -385,6 +406,26 @@ class DrawingCanvasView(
      * Delegates to OnyxHelper to keep SDK type references isolated.
      * Falls back to constant-width rendering if the SDK is unavailable.
      */
+    /**
+     * Wave system: render with libink (same code as the system's instant stroke). Points carry
+     * pressure in the 0..4095 scale; libink takes 0..1.
+     */
+    private fun renderWithInk(points: List<FloatArray>, paint: Paint, style: String) {
+        val bmp = bitmap ?: return
+        val flat = FloatArray(points.size * 4)
+        for ((i, p) in points.withIndex()) {
+            flat[i * 4] = p[0]; flat[i * 4 + 1] = p[1]
+            flat[i * 4 + 2] = (p[2] / WaveInkHelper.PRESSURE_SCALE).coerceIn(0f, 1f)
+            flat[i * 4 + 3] = if (p.size > 3) p[3] else 0f
+        }
+        try {
+            ventures.alergeek.brudnopis.ink.Ink.renderStroke(
+                bmp, flat, WaveInkHelper.styleStringToInt(style), paint.strokeWidth, paint.color, false)
+        } catch (e: Throwable) {
+            android.util.Log.w("DrawingCanvas", "libink render failed: ${e.message}")
+        }
+    }
+
     private fun renderFountainToBitmap(points: List<FloatArray>, paint: Paint) {
         val canvas = bitmapCanvas ?: return
         try {
@@ -424,8 +465,8 @@ class DrawingCanvasView(
         // DEBUG: log stroke info before rendering
         val pressureSample = currentStrokePoints.take(5).joinToString { String.format("%.4f", it[2]) }
         android.util.Log.d("DrawingCanvas", "refreshAfterStroke: style=$currentStrokeStyle, ${currentStrokePoints.size} pts, width=${strokePaint.strokeWidth}, first pressures=[$pressureSample]")
-        if (currentStrokeStyle == "fountain") {
-            renderPointsToBitmap(currentStrokePoints, strokePaint, "fountain")
+        if (currentStrokeStyle == "fountain" || useWaveInk) {
+            renderPointsToBitmap(currentStrokePoints, strokePaint, currentStrokeStyle)
         }
 
         // Serialize accumulated stroke points as "x,y,p;x,y,p;..." packed string
@@ -622,7 +663,7 @@ class DrawingCanvasView(
     private fun forceScreenRefresh() {
         drawBitmapToSurface()
         try {
-            (onyxHelper as? OnyxHelper)?.toggleRawDrawing()
+            (onyxHelper as? PenHelper)?.toggleRawDrawing()
         } catch (e: Throwable) {
             android.util.Log.w("DrawingCanvas", "Error toggling raw drawing: ${e.message}")
         }
@@ -640,7 +681,7 @@ class DrawingCanvasView(
     }
 
     private fun closeTouchHelper() {
-        val helper = onyxHelper as? OnyxHelper
+        val helper = onyxHelper as? PenHelper
         android.util.Log.i("DrawingCanvas", "closeTouchHelper: helper=${if (helper != null) "present" else "NULL"}")
         try {
             helper?.close()
@@ -691,7 +732,7 @@ class DrawingCanvasView(
         if (currentStrokeStyle == style) return
         currentStrokeStyle = style
         try {
-            (onyxHelper as? OnyxHelper)?.updateStrokeStyle(OnyxHelper.styleStringToInt(style))
+            (onyxHelper as? PenHelper)?.updateStrokeStyle(if (useWaveInk) WaveInkHelper.styleStringToInt(style) else OnyxHelper.styleStringToInt(style))
         } catch (_: Throwable) {}
     }
 
@@ -705,7 +746,7 @@ class DrawingCanvasView(
         currentStrokeColor = parsedColor
         strokePaint.color = parsedColor
         try {
-            (onyxHelper as? OnyxHelper)?.updateStrokeColor(parsedColor)
+            (onyxHelper as? PenHelper)?.updateStrokeColor(parsedColor)
         } catch (_: Throwable) {}
     }
 
@@ -717,7 +758,7 @@ class DrawingCanvasView(
         currentStrokeWidth = width
         strokePaint.strokeWidth = width
         try {
-            (onyxHelper as? OnyxHelper)?.updateStrokeWidth(width)
+            (onyxHelper as? PenHelper)?.updateStrokeWidth(width)
         } catch (_: Throwable) {}
     }
 
@@ -736,7 +777,7 @@ class DrawingCanvasView(
             Rect(x, y, x + w, y + h)
         }
         try {
-            (onyxHelper as? OnyxHelper)?.updateExcludeRects(nativeRects)
+            (onyxHelper as? PenHelper)?.updateExcludeRects(nativeRects)
         } catch (_: Throwable) {}
     }
 

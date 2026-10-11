@@ -27,6 +27,12 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
+  // libink: open stroke rasteriser shared with the Wave system pen daemon (src/main/cpp)
+  externalNativeBuild {
+    cmake {
+      path "src/main/cpp/CMakeLists.txt"
+    }
+  }
 }
 
 // No remote repositories needed — Onyx SDK is vendored as local JARs in libs/

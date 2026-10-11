@@ -29,7 +29,7 @@ class OnyxHelper(
     private val onStrokeFinished: () -> Unit,
     private val onEraserDrawn: (List<FloatArray>) -> Unit,
     private val onEraserFinished: () -> Unit,
-) {
+) : PenHelper {
     private val touchHelper: TouchHelper
 
     // Pen settings saved during configure(), restored after eraser visual.
@@ -99,7 +99,7 @@ class OnyxHelper(
         touchHelper = TouchHelper.create(surfaceView, callback)
     }
 
-    fun configure(strokeWidth: Float, strokeColor: Int, strokeStyle: Int, viewWidth: Int, viewHeight: Int) {
+    override fun configure(strokeWidth: Float, strokeColor: Int, strokeStyle: Int, viewWidth: Int, viewHeight: Int) {
         penStrokeWidth = strokeWidth
         penStrokeColor = strokeColor
         penStrokeStyle = strokeStyle
@@ -120,7 +120,7 @@ class OnyxHelper(
     /**
      * Update pen stroke style at runtime. Called when the strokeStyle prop changes.
      */
-    fun updateStrokeStyle(style: Int) {
+    override fun updateStrokeStyle(style: Int) {
         penStrokeStyle = style
         try {
             touchHelper.setStrokeStyle(style)
@@ -130,7 +130,7 @@ class OnyxHelper(
     /**
      * Update pen stroke color at runtime. Called when the strokeColor prop changes.
      */
-    fun updateStrokeColor(color: Int) {
+    override fun updateStrokeColor(color: Int) {
         penStrokeColor = color
         try {
             touchHelper.setStrokeColor(color)
@@ -140,7 +140,7 @@ class OnyxHelper(
     /**
      * Update pen stroke width at runtime. Called when the strokeWidth prop changes.
      */
-    fun updateStrokeWidth(width: Float) {
+    override fun updateStrokeWidth(width: Float) {
         penStrokeWidth = width
         try {
             touchHelper.setStrokeWidth(width)
@@ -156,7 +156,7 @@ class OnyxHelper(
      * a raw drawing toggle. Toggling would clear the e-ink live pen layer and
      * cause visible flickering.
      */
-    fun updateExcludeRects(rects: List<Rect>) {
+    override fun updateExcludeRects(rects: List<Rect>) {
         if (canvasWidth <= 0 || canvasHeight <= 0) return
         try {
             touchHelper.setLimitRect(
@@ -166,21 +166,21 @@ class OnyxHelper(
         } catch (_: Throwable) {}
     }
 
-    fun openRawDrawing() {
+    override fun openRawDrawing() {
         touchHelper.openRawDrawing()
         touchHelper.setRawDrawingEnabled(true)
     }
 
-    fun setRawDrawingEnabled(enabled: Boolean) {
+    override fun setRawDrawingEnabled(enabled: Boolean) {
         touchHelper.setRawDrawingEnabled(enabled)
     }
 
-    fun toggleRawDrawing() {
+    override fun toggleRawDrawing() {
         touchHelper.setRawDrawingEnabled(false)
         touchHelper.setRawDrawingEnabled(true)
     }
 
-    fun close() {
+    override fun close() {
         try {
             android.util.Log.i("DrawingCanvas", "OnyxHelper.close: disabling raw drawing")
             touchHelper.setRawDrawingEnabled(false)

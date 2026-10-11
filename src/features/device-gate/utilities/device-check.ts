@@ -18,4 +18,8 @@ const brand = String(constants.Brand ?? '').toLowerCase();
  * Boox devices report Brand "Onyx". Manufacturer is "QUALCOMM" (chipset),
  * so we rely on brand for detection.
  */
-export const isBooxDevice: boolean = brand === 'onyx';
+/**
+ * Supported devices: Onyx Boox (stock firmware, Boox pen SDK) and the open Wave system
+ * (brand "Wave", Wave Ink pen daemon).
+ */
+export const isBooxDevice: boolean = brand === 'onyx' || brand === 'wave';
