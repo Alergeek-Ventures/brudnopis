@@ -470,6 +470,12 @@ class DrawingCanvasView(
         if (currentStrokeStyle == "fountain" || useWaveInk) {
             renderPointsToBitmap(currentStrokePoints, strokePaint, currentStrokeStyle)
         }
+        // Wave: the system shows the app surface again after an eraser pass or ~1 s of
+        // idle, and it also copies the surface into the pen buffer on the next pen-down.
+        // Keep the surface identical to the bitmap after every stroke or strokes vanish.
+        if (useWaveInk) {
+            drawBitmapToSurface()
+        }
 
         // Serialize accumulated stroke points as "x,y,p;x,y,p;..." packed string
         val pointsString = serializePoints(currentStrokePoints)
