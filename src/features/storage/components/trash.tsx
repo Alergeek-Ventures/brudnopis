@@ -99,7 +99,7 @@ export function Trash() {
               onPress={handleRestoreSelected}
               className="rounded-lg border border-sky-800 bg-sky-700 px-4 py-2.5 active:bg-sky-900"
             >
-              <MaterialIcons name="restore" size={20} color="white" />
+              <MaterialIcons name="restore" size={26} color="white" />
             </Pressable>
           </View>
         </View>

@@ -160,7 +160,7 @@ export function Toolbar({
               accessibilityLabel="Close note"
               className="rounded-md p-2.5 active:bg-gray-200"
             >
-              <X size={18} color="black" />
+              <X size={24} color="black" />
             </Pressable>
             <Pressable
               onPress={onNewNote}
@@ -170,7 +170,7 @@ export function Toolbar({
               accessibilityState={{ disabled: newNoteDisabled }}
               className="rounded-md p-2.5 active:bg-gray-200 disabled:opacity-40"
             >
-              <FilePlus size={18} color="black" />
+              <FilePlus size={24} color="black" />
             </Pressable>
             <View className="flex-1 flex-row items-center gap-1">
               {TOOLS.map(({ tool, Icon }) => (
@@ -181,7 +181,7 @@ export function Toolbar({
                     activeTool === tool ? 'bg-black' : 'bg-gray-200 active:bg-gray-300'
                   }`}
                 >
-                  <Icon size={18} color={activeTool === tool ? 'white' : 'black'} />
+                  <Icon size={24} color={activeTool === tool ? 'white' : 'black'} />
                 </Pressable>
               ))}
             </View>
@@ -189,7 +189,7 @@ export function Toolbar({
               onPress={onToggleExpand}
               className="ml-2 rounded-md p-2.5 active:bg-gray-200"
             >
-              <CaretRight size={18} color="black" />
+              <CaretRight size={24} color="black" />
             </Pressable>
           </View>
 
@@ -255,7 +255,7 @@ export function Toolbar({
               accessibilityLabel="Close note"
               className="rounded-l-lg border-r border-gray-300 p-3 active:bg-gray-200"
             >
-              <X size={20} color="black" />
+              <X size={26} color="black" />
             </Pressable>
             <Pressable
               onPress={onNewNote}
@@ -265,7 +265,7 @@ export function Toolbar({
               accessibilityState={{ disabled: newNoteDisabled }}
               className="border-r border-gray-300 p-3 active:bg-gray-200 disabled:opacity-40"
             >
-              <FilePlus size={20} color="black" />
+              <FilePlus size={26} color="black" />
             </Pressable>
             <Pressable
               onPress={onToggleExpand}
@@ -274,7 +274,7 @@ export function Toolbar({
               className="rounded-r-lg p-3 active:bg-gray-200"
             >
               <ActiveIcon
-                size={20}
+                size={26}
                 color={activeTool === 'eraser' ? '#888' : currentSettings.color}
               />
             </Pressable>

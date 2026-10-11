@@ -110,7 +110,7 @@ function NoteCard({
                   selected ? 'border-sky-700 bg-sky-700' : 'border-gray-400 bg-white'
                 }`}
               >
-                {selected ? <MaterialIcons name="check" size={14} color="white" /> : null}
+                {selected ? <MaterialIcons name="check" size={18} color="white" /> : null}
               </View>
             </View>
           ) : null}
@@ -241,7 +241,7 @@ export function DocumentList() {
               onPress={handleDeleteSelected}
               className="rounded-lg border border-red-800 bg-red-700 px-4 py-2.5 active:bg-red-900"
             >
-              <MaterialIcons name="delete" size={20} color="white" />
+              <MaterialIcons name="delete" size={26} color="white" />
             </Pressable>
           </View>
         </View>
@@ -254,19 +254,19 @@ export function DocumentList() {
                 onPress={() => router.push('/settings')}
                 className="rounded-lg border border-gray-400 bg-gray-200 px-4 py-2.5 active:bg-gray-300"
               >
-                <MaterialIcons name="settings" size={20} color="black" />
+                <MaterialIcons name="settings" size={26} color="black" />
               </Pressable>
               <Pressable
                 onPress={() => router.push('/trash')}
                 className="rounded-lg border border-gray-400 bg-gray-200 px-4 py-2.5 active:bg-gray-300"
               >
-                <MaterialIcons name="delete" size={20} color="black" />
+                <MaterialIcons name="delete" size={26} color="black" />
               </Pressable>
               <Pressable
                 onPress={handleNewDocument}
                 className="rounded-lg border border-sky-800 bg-sky-700 px-4 py-2.5 active:bg-sky-900"
               >
-                <MaterialIcons name="add" size={22} color="white" />
+                <MaterialIcons name="add" size={28} color="white" />
               </Pressable>
             </View>
           </View>

@@ -53,7 +53,7 @@ export function TrashCard({
                 selected ? 'border-sky-700 bg-sky-700' : 'border-gray-400 bg-white'
               }`}
             >
-              {selected ? <MaterialIcons name="check" size={14} color="white" /> : null}
+              {selected ? <MaterialIcons name="check" size={18} color="white" /> : null}
             </View>
           </View>
         </View>

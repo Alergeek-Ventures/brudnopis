@@ -1,2 +1,22 @@
 @import "tailwindcss";
 @import "uniwind";
+
+/* Wave (e-ink tablet at 360 dpi): the default Tailwind scale is sized for phones; scale text by
+   ~1.25 and spacing by 1.2 so controls are readable and tappable on a 10" panel. */
+@theme {
+  --spacing: 0.3rem;
+  --text-xs: 0.95rem;
+  --text-xs--line-height: 1.3rem;
+  --text-sm: 1.1rem;
+  --text-sm--line-height: 1.55rem;
+  --text-base: 1.25rem;
+  --text-base--line-height: 1.8rem;
+  --text-lg: 1.4rem;
+  --text-lg--line-height: 2rem;
+  --text-xl: 1.55rem;
+  --text-xl--line-height: 2.1rem;
+  --text-2xl: 1.9rem;
+  --text-2xl--line-height: 2.4rem;
+  --text-3xl: 2.35rem;
+  --text-3xl--line-height: 2.8rem;
+}
