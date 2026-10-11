@@ -234,6 +234,8 @@ class DrawingCanvasView(
                     surfaceView = surfaceView,
                     onStrokeDrawn = { points -> handleStrokePoints(points) },
                     onStrokeFinished = { refreshAfterStroke() },
+                    onEraserDrawn = { points -> handleEraserPoints(points) },
+                    onEraserFinished = { handleEraseEnd() },
                 )
                 helper.configure(strokePaint.strokeWidth, strokePaint.color,
                     WaveInkHelper.styleStringToInt(currentStrokeStyle), surfaceView.width, surfaceView.height)

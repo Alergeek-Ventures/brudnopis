@@ -14,6 +14,8 @@ class WaveInkHelper(
     private val surfaceView: SurfaceView,
     private val onStrokeDrawn: (List<FloatArray>) -> Unit,
     private val onStrokeFinished: () -> Unit,
+    private val onEraserDrawn: (List<FloatArray>) -> Unit = {},
+    private val onEraserFinished: () -> Unit = {},
 ) : PenHelper {
     companion object {
         const val PRESSURE_SCALE = 4095f
@@ -47,6 +49,18 @@ class WaveInkHelper(
         override fun onPenUp(x: Float, y: Float, pressure: Float, tMs: Long) {
             onStrokeDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
             surfaceView.post { onStrokeFinished() }
+        }
+        override fun onEraserDown(x: Float, y: Float, pressure: Float, tMs: Long) {
+            onEraserDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
+        }
+        override fun onEraserPoints(points: FloatArray, count: Int) {
+            val list = ArrayList<FloatArray>(count)
+            for (i in 0 until count) list.add(floatArrayOf(points[i * 4], points[i * 4 + 1], points[i * 4 + 2] * PRESSURE_SCALE, points[i * 4 + 3]))
+            onEraserDrawn(list)
+        }
+        override fun onEraserUp(x: Float, y: Float, pressure: Float, tMs: Long) {
+            onEraserDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
+            surfaceView.post { onEraserFinished() }
         }
         override fun onError(message: String) {
             android.util.Log.w("DrawingCanvas", "WaveInk: $message")

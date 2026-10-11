@@ -22,6 +22,10 @@ class InkSession(private val hostView: View, private val listener: Listener) {
         /** Batch of points of the current stroke, flat [x, y, pressure, tMs] view-local. */
         fun onPoints(points: FloatArray, count: Int)
         fun onPenUp(x: Float, y: Float, pressure: Float, tMs: Long)
+        /** Eraser (stylus back end or side button) events, same conventions. */
+        fun onEraserDown(x: Float, y: Float, pressure: Float, tMs: Long) {}
+        fun onEraserPoints(points: FloatArray, count: Int) {}
+        fun onEraserUp(x: Float, y: Float, pressure: Float, tMs: Long) {}
         fun onError(message: String)
     }
 
@@ -89,7 +93,7 @@ class InkSession(private val hostView: View, private val listener: Listener) {
                 val b = input.read()
                 if (b < 0) break
                 when (b.toChar()) {
-                    'D', 'P', 'U' -> {
+                    'D', 'P', 'U', 'd', 'e', 'u' -> {
                         val count = input.readUnsignedByte() or (input.readUnsignedByte() shl 8)
                         val bytes = ByteArray(count * 16); input.readFully(bytes)
                         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -102,7 +106,10 @@ class InkSession(private val hostView: View, private val listener: Listener) {
                         when (b.toChar()) {
                             'D' -> listener.onPenDown(pts[0], pts[1], pts[2], pts[3].toLong())
                             'U' -> listener.onPenUp(pts[0], pts[1], pts[2], pts[3].toLong())
-                            else -> listener.onPoints(pts, count)
+                            'P' -> listener.onPoints(pts, count)
+                            'd' -> listener.onEraserDown(pts[0], pts[1], pts[2], pts[3].toLong())
+                            'u' -> listener.onEraserUp(pts[0], pts[1], pts[2], pts[3].toLong())
+                            else -> listener.onEraserPoints(pts, count)
                         }
                     }
                     else -> { // text reply line
