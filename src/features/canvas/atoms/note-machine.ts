@@ -5,27 +5,11 @@ import { atomWithMachine } from 'jotai-xstate';
 import { fromPromise } from 'xstate';
 
 import { noteMachine } from '../machines/note';
+import { eventSummary } from '../utilities/event-summary';
 
 // ── Debug inspector ────────────────────────────────────────────
 // DO NOT REMOVE — used to debug XState machines at runtime.
 // Uncomment `inspect: _debugInspector` in atomWithMachine below to enable.
-
-// biome-ignore lint/suspicious/noExplicitAny: debug-only inspector
-function safeStringify(obj: any): string {
-  try {
-    return JSON.stringify(obj);
-  } catch {
-    // Cyclical or non-serializable — extract what we can.
-    if (obj && typeof obj === 'object') {
-      const type = obj.type ?? '?';
-      const error = obj.error;
-      if (error instanceof Error) return `{type:${type}, error:"${error.message}"}`;
-      if (error) return `{type:${type}, error:${typeof error}}`;
-      return `{type:${type}, ...}`;
-    }
-    return String(obj);
-  }
-}
 
 // biome-ignore lint/suspicious/noExplicitAny: debug-only inspector
 function _debugInspector(event: any) {
@@ -44,16 +28,15 @@ function _debugInspector(event: any) {
           `[xstate:event] ${src} → ${id(event.actorRef)}: ${ev.type} ERROR: ${ev.error.message}\n${ev.error.stack}`,
         );
       } else {
-        console.debug(`[xstate:event] ${src} → ${id(event.actorRef)}: ${safeStringify(ev)}`);
+        console.debug(`[xstate:event] ${src} → ${id(event.actorRef)}: ${eventSummary(ev)}`);
       }
       break;
     }
     case '@xstate.snapshot': {
       const snap = event.snapshot;
       const value = snap?.value ?? snap?.status;
-      const ctx = snap?.context;
       const err = snap?.error;
-      let line = `[xstate:snapshot] ${id(event.actorRef)}: state=${safeStringify(value)} fileUri=${ctx?.fileUri ?? '(n/a)'} folderUri=${ctx?.folderUri ?? '(n/a)'}`;
+      let line = `[xstate:snapshot] ${id(event.actorRef)}: state=${JSON.stringify(value)}`;
       if (err instanceof Error) line += ` error="${err.message}"`;
       else if (err) line += ` error=${typeof err}`;
       console.debug(line);

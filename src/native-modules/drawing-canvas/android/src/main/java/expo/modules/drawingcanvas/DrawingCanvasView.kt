@@ -479,9 +479,6 @@ class DrawingCanvasView(
         // accumulated. Per-batch rendering was skipped in handleStrokePoints()
         // because NeoFountainPenWrapper's pressure smoothing algorithm produces
         // different results for partial vs complete point lists.
-        // DEBUG: log stroke info before rendering
-        val pressureSample = currentStrokePoints.take(5).joinToString { String.format("%.4f", it[2]) }
-        android.util.Log.d("DrawingCanvas", "refreshAfterStroke: style=$currentStrokeStyle, ${currentStrokePoints.size} pts, width=${strokePaint.strokeWidth}, first pressures=[$pressureSample]")
         if (currentStrokeStyle == "fountain" || useWaveInk) {
             renderPointsToBitmap(currentStrokePoints, strokePaint, currentStrokeStyle)
         }
@@ -838,7 +835,7 @@ class DrawingCanvasView(
             isAntiAlias = true
         }
 
-        for ((idx, strokeMap) in strokeMaps.withIndex()) {
+        for (strokeMap in strokeMaps) {
             val pointsStr = strokeMap["points"] as? String ?: continue
             val colorStr = strokeMap["color"] as? String ?: "#000000"
             val widthVal = strokeMap["width"]
@@ -859,11 +856,6 @@ class DrawingCanvasView(
 
             val points = deserializePoints(pointsStr)
             if (points.isNotEmpty()) {
-                // DEBUG: log fountain stroke pressure values on reload
-                if (styleStr == "fountain") {
-                    val pressureSample = points.take(3).joinToString { String.format("%.4f", it[2]) }
-                    android.util.Log.d("DrawingCanvas", "loadStrokes[$idx]: fountain, width=$parsedWidth, ${points.size} pts, first pressures=[$pressureSample]")
-                }
                 renderPointsToBitmap(points, paint, styleStr)
 
                 // Retain for eraser hit-testing

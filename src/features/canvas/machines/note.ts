@@ -110,7 +110,7 @@ const saveSnapshot = fromPromise(
       backgroundPattern: BackgroundPattern;
     };
   }): Promise<{ fileUri: string }> => {
-    console.debug(`[note:saveSnapshot] strokes=${input.strokes.length} fileUri=${input.fileUri}`);
+    console.debug(`[note:saveSnapshot] strokes=${input.strokes.length}`);
     const svg = serializeSvgDocument(
       input.strokes,
       input.width,

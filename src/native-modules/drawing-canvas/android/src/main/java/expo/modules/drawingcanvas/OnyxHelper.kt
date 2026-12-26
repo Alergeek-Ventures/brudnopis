@@ -57,9 +57,6 @@ class OnyxHelper(
         override fun onRawDrawingTouchPointListReceived(pointList: TouchPointList?) {
             val points = pointList?.points ?: return
             if (points.isEmpty()) return
-            // DEBUG: log raw pressure values from the SDK digitizer
-            val pressureSample = points.take(5).joinToString { String.format("%.4f", it.pressure) }
-            android.util.Log.d("DrawingCanvas", "SDK callback: ${points.size} pts, first pressures=[$pressureSample]")
             val data = points.map { floatArrayOf(it.x, it.y, it.pressure.toFloat(), it.timestamp.toFloat()) }
             onStrokeDrawn(data)
         }
