@@ -188,6 +188,11 @@ class DrawingCanvasView(
      * the SurfaceView is gone is black. An opaque view on top closes it while the SurfaceView is
      * still there. Not left to the "Saving…" overlay, which may not be mounted yet. On Onyx
      * refreshScreen() asks for the layout pass before the note closes.
+     *
+     * The SurfaceView goes away in the same frame, not later with the note screen. The system holds
+     * the panel from the moment that layer is gone until the window is quiet, and then flashes once.
+     * Gone late, it leaves the note list on the panel for a moment before that flash. Gone now, the
+     * list is drawn while the panel is held, and the flash is the first to show it.
      */
     private fun coverSurface() {
         if (surfaceCover != null) return
@@ -196,6 +201,7 @@ class DrawingCanvasView(
         addView(cover)
         cover.layout(0, 0, width, height) // React Native lays out only its own views
         surfaceCover = cover
+        surfaceView.visibility = View.INVISIBLE
         rootView.requestLayout()
     }
 
@@ -322,7 +328,7 @@ class DrawingCanvasView(
     /**
      * Close raw drawing mode permanently — disables SDK input capture and
      * releases resources. The SurfaceView surface stays alive so the bitmap
-     * remains visible until the view unmounts. On Wave a white cover hides it.
+     * remains visible until the view unmounts. On Wave a white cover replaces it.
      *
      * Blits the current bitmap to the SurfaceView BEFORE closing raw drawing
      * so the e-ink panel shows up-to-date content (including new strokes drawn

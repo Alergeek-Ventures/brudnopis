@@ -69,6 +69,15 @@ function CanvasContent({
     snapshot.matches('stopping') ||
     snapshot.matches('navigating');
 
+  // On Wave the list follows at once, so only a wait is worth a message: strokes that may still
+  // arrive, the write itself, or the reset for a new note. Shown for a moment, it would end up on
+  // the panel together with the list.
+  const showsSaving =
+    isClosing &&
+    (penBackend !== 'wave' ||
+      snapshot.matches('reset') ||
+      (snapshot.matches('saving') && !snapshot.matches({ saving: 'pausing' })));
+
   // Pen settings — the toolbar owns writes; canvas derives native props.
   const persisted = useAtomValue(penSettingsAtom);
   const {
@@ -213,12 +222,13 @@ function CanvasContent({
         onStrokeEnd={handleStrokeEnd}
         onEraseEnd={handleEraseEnd}
       />
-      {isClosing ? (
+      {showsSaving ? (
         <View className="absolute inset-0 items-center justify-center bg-white/80">
           <ActivityIndicator size="large" color="#333" />
           <Text className="mt-3 text-base text-gray-600">Saving…</Text>
         </View>
-      ) : (
+      ) : null}
+      {isClosing ? null : (
         <>
           {toolbarExpanded ? (
             <Pressable className="absolute inset-0 z-10" onPress={handleDismissToolbar} />
