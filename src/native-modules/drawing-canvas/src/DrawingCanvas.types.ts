@@ -73,7 +73,7 @@ export type DrawingCanvasRef = {
   /**
    * Open raw drawing mode — freezes e-ink screen and starts capturing
    * stylus input. Must be called AFTER loadStrokes has completed so the
-   * bitmap is visible before the screen freezes.
+   * bitmap is visible before the screen freezes. Also ends a pause.
    */
   startDrawing: () => Promise<void>;
   /**

@@ -151,7 +151,10 @@ class WaveInkHelper(
     }
 
     override fun openRawDrawing() {
-        if (opened) return
+        if (opened) { // start on a paused session ends the pause, as on Onyx
+            setRawDrawingEnabled(true)
+            return
+        }
         synchronized(penLock) { accepting = true }
         session.open(currentStyle(), limits(), excludeRects)
         opened = true
