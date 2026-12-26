@@ -1,7 +1,8 @@
 import { LegendList } from '@legendapp/list/react-native';
 import { MaterialIcons } from '@react-native-vector-icons/material-icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Redirect, router } from 'expo-router';
+import { penBackend } from 'drawing-canvas';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -15,7 +16,17 @@ import {
 import { purgeExpiredTrash, trashDocument } from '@/features/storage/utilities/trash';
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '@/types/canvas';
 
+import { knownDocumentsQuery } from '../utilities/known-documents';
 import { NoteThumbnail } from './note-thumbnail';
+
+const isWave = penBackend === 'wave';
+
+/**
+ * On Wave the list follows its query only while it is on screen. A note that is open is then not
+ * slowed down by the list, and coming back shows what is known at once and reads the folder again.
+ * On Onyx the note machine reads the folder before it leaves the note.
+ */
+const useListOnScreen = isWave ? useIsFocused : () => true;
 
 function useDocumentList() {
   // Purge expired trash items on first mount (fire-and-forget).
@@ -33,8 +44,11 @@ function useDocumentList() {
   const documentsQuery = useQuery({
     queryKey: ['documents', folderUri],
     // biome-ignore lint/style/noNonNullAssertion: guarded by enabled — queryFn only runs when folderUri is non-null
-    queryFn: () => listDocuments(folderUri!),
+    queryFn: isWave ? knownDocumentsQuery(folderUri!) : () => listDocuments(folderUri!),
     enabled: !!folderUri,
+    subscribed: useListOnScreen(),
+    // Unsubscribed, it would be forgotten after five minutes in a note.
+    ...(isWave && { gcTime: Number.POSITIVE_INFINITY }),
   });
 
   // Redirect flags — consumed by DocumentList to render <Redirect>.
@@ -97,7 +111,7 @@ function NoteCard({
         <View style={{ aspectRatio: THUMBNAIL_ASPECT_RATIO }}>
           {item.svgContent ? (
             <NoteThumbnail svgContent={item.svgContent} />
-          ) : (
+          ) : item.contentPending ? null : (
             <View className="flex-1 items-center justify-center bg-gray-100">
               <Text className="text-sm text-gray-600">Empty</Text>
             </View>

@@ -49,7 +49,7 @@ export async function clearSavedFolderUri(): Promise<void> {
  *
  * The filename is the last segment, URL-decoded.
  */
-function extractFilename(uri: string): string {
+export function extractFilename(uri: string): string {
   const decoded = decodeURIComponent(uri);
   const lastSlash = decoded.lastIndexOf('/');
   const lastSegment = lastSlash >= 0 ? decoded.substring(lastSlash + 1) : decoded;

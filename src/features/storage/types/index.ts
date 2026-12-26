@@ -8,4 +8,6 @@ export type DocumentInfo = {
   createdAt: Date | null;
   /** Raw SVG content for thumbnail rendering. */
   svgContent?: string;
+  /** Listed but not read yet, so svgContent is not known. Only the list on Wave shows such notes. */
+  contentPending?: boolean;
 };

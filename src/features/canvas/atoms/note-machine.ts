@@ -1,10 +1,13 @@
+import { penBackend } from 'drawing-canvas';
 import { router } from 'expo-router';
 import type { Getter } from 'jotai';
 import { queryClientAtom } from 'jotai-tanstack-query';
 import { atomWithMachine } from 'jotai-xstate';
 import { fromPromise } from 'xstate';
 
-import { noteMachine } from '../machines/note';
+import { rememberSavedDocument } from '@/features/notes/utilities/known-documents';
+
+import { noteMachine, saveNote } from '../machines/note';
 import { eventSummary } from '../utilities/event-summary';
 
 // ── Debug inspector ────────────────────────────────────────────
@@ -60,6 +63,8 @@ function _debugInspector(event: any) {
  *
  * Provided at init time via get(queryClientAtom):
  * - refetchAndNavigate actor: awaits document list refetch, then navigates back
+ *   (on Wave it only navigates back)
+ * - saveSnapshot actor: on Wave also puts the saved note into the document list
  */
 export const noteMachineAtom = atomWithMachine(
   () => noteMachine,
@@ -73,10 +78,20 @@ export const noteMachineAtom = atomWithMachine(
          * back only after fresh data is in the cache. This eliminates the
          * stale-thumbnail flash that occurred when invalidateQueries and
          * router.back() fired simultaneously.
+         *
+         * On Wave the list already has every saved note (see saveSnapshot) and
+         * reads the folder again once it is on screen.
          */
         refetchAndNavigate: fromPromise(async () => {
-          await queryClient.refetchQueries({ queryKey: ['documents'] });
+          if (penBackend !== 'wave') await queryClient.refetchQueries({ queryKey: ['documents'] });
           router.back();
+        }),
+        saveSnapshot: fromPromise(async ({ input }: { input: Parameters<typeof saveNote>[0] }) => {
+          const saved = await saveNote(input);
+          if (penBackend === 'wave') {
+            rememberSavedDocument(queryClient, { uri: saved.fileUri, svgContent: saved.svg });
+          }
+          return saved;
         }),
       },
     };

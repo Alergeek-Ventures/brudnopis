@@ -98,29 +98,28 @@ const allocateDocument = fromPromise(
   },
 );
 
-const saveSnapshot = fromPromise(
-  async ({
-    input,
-  }: {
-    input: {
-      fileUri: string;
-      strokes: Stroke[];
-      width: number;
-      height: number;
-      backgroundPattern: BackgroundPattern;
-    };
-  }): Promise<{ fileUri: string }> => {
-    console.debug(`[note:saveSnapshot] strokes=${input.strokes.length}`);
-    const svg = serializeSvgDocument(
-      input.strokes,
-      input.width,
-      input.height,
-      input.backgroundPattern,
-    );
-    await saveDocument(input.fileUri, svg);
-    return { fileUri: input.fileUri };
-  },
-);
+type SaveInput = {
+  fileUri: string;
+  strokes: Stroke[];
+  width: number;
+  height: number;
+  backgroundPattern: BackgroundPattern;
+};
+
+/** Writes the note and resolves with what is now in the file. */
+export async function saveNote(input: SaveInput): Promise<{ fileUri: string; svg: string }> {
+  console.debug(`[note:saveSnapshot] strokes=${input.strokes.length}`);
+  const svg = serializeSvgDocument(
+    input.strokes,
+    input.width,
+    input.height,
+    input.backgroundPattern,
+  );
+  await saveDocument(input.fileUri, svg);
+  return { fileUri: input.fileUri, svg };
+}
+
+const saveSnapshot = fromPromise(({ input }: { input: SaveInput }) => saveNote(input));
 
 const resetCanvas = fromPromise(
   async ({
