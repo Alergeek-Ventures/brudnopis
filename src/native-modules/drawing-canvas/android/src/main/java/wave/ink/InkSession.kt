@@ -78,6 +78,9 @@ class InkSession(private val hostView: View, private val listener: Listener) {
     fun close() {
         try { send("STOP") } catch (_: Exception) {}
         running = false
+        // The reader thread is blocked in read(), and a blocked read keeps the connection alive after
+        // close(): inkd would hold the client slot until the process dies. shutdown wakes the reader.
+        try { socket?.shutdownInput(); socket?.shutdownOutput() } catch (_: Exception) {}
         try { socket?.close() } catch (_: Exception) {}
         socket = null; out = null; reader = null
     }
