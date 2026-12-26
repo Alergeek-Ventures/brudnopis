@@ -57,7 +57,9 @@ class InkSession(private val hostView: View, private val listener: Listener) {
         out = s.outputStream
         running = true
         reader = Thread({ readLoop(DataInputStream(s.inputStream)) }, "wave-ink").also { it.isDaemon = true; it.start() }
-        send("HELLO 1")
+        // Revision 1: touches that start in an excluded area are not reported, and points come about
+        // every 16 ms. A daemon that does not know it ignores the second number.
+        send("HELLO 1 1")
         setStyle(style)
         setRegions(limit, exclude)
         send("START")
