@@ -634,6 +634,13 @@ export const noteMachine = setup({
           target: 'loading',
           actions: 'assignOpenNote',
         },
+        // The surface can come back after the app did. It is blank then, and
+        // its pen helper has not been started.
+        CANVAS_READY: {
+          guard: and(['isWave', not('isCurrentlyBackgrounded')]),
+          target: '.resumingFresh',
+          actions: 'markSurfaceRecreated',
+        },
       },
 
       states: {
