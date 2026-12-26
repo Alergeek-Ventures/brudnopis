@@ -1140,6 +1140,45 @@ describe('note persistence lifecycle', () => {
     expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
   });
 
+  it('keeps a stroke that arrives while the pen is being restored on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const resumed = deferred<void>();
+    canvas.resumeDrawing.mockReturnValueOnce(resumed.promise);
+    const { actor, strokesRef } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await vi.advanceTimersByTimeAsync(1000);
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'resumingPaused' });
+    stroke(actor);
+    resumed.resolve();
+    await flush();
+    expect(strokesRef.current).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('redraws with a stroke that arrives while a new surface is being restored on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const loaded = deferred<void>();
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await vi.advanceTimersByTimeAsync(1000);
+    canvas.loadStrokes.mockClear();
+    canvas.loadStrokes.mockReturnValueOnce(loaded.promise);
+    actor.send({ type: 'CANVAS_READY' });
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    stroke(actor);
+    loaded.resolve();
+    await flush();
+    const loads = canvas.loadStrokes.mock.calls as unknown as [unknown[]][];
+    expect(loads.map(([strokes]) => strokes.length)).toEqual([1, 2]);
+    expect(actor.getSnapshot().value).toEqual({ editing: 'dirty' });
+  });
+
   it('leaves the pen off when a second surface arrives in the background on Wave', async () => {
     drawingCanvas.penBackend = 'wave';
     const { actor } = await startNote('saf://existing');
@@ -1154,6 +1193,45 @@ describe('note persistence lifecycle', () => {
     actor.send({ type: 'APP_FOREGROUND' });
     await flush();
     expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the canvas when the last stroke is erased while a new surface is restored on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const loaded = deferred<void>();
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await vi.advanceTimersByTimeAsync(1000);
+    canvas.loadStrokes.mockClear();
+    canvas.loadStrokes.mockReturnValueOnce(loaded.promise);
+    actor.send({ type: 'CANVAS_READY' });
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    actor.send({ type: 'ERASE_END', indices: [0] });
+    loaded.resolve();
+    await flush();
+    const loads = canvas.loadStrokes.mock.calls as unknown as [unknown[]][];
+    expect(loads.map(([strokes]) => strokes.length)).toEqual([1, 0]);
+  });
+
+  it('saves a late stroke when the app leaves again before the pen is restored on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const resumed = deferred<void>();
+    canvas.resumeDrawing.mockReturnValueOnce(resumed.promise);
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await vi.advanceTimersByTimeAsync(1000);
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    stroke(actor);
+    actor.send({ type: 'APP_BACKGROUND' });
+    canvas.pauseDrawing.mockClear();
+    resumed.resolve();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(canvas.pauseDrawing).toHaveBeenCalled();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
   });
 
   it('keeps reset restore failures in retry flow until CANVAS_READY succeeds', async () => {
