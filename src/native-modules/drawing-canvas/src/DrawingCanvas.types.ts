@@ -33,6 +33,9 @@ export type ExcludeRect = {
   height: number;
 };
 
+/** "wave": inkd on the Wave ROM (its socket exists). "onyx": the Boox pen SDK. */
+export type PenBackend = 'wave' | 'onyx';
+
 export type DrawingCanvasProps = {
   /** Background pattern for the canvas. Defaults to "blank" (plain white). */
   backgroundPattern?: 'blank' | 'dotted';

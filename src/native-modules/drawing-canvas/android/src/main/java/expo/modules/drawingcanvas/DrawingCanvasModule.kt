@@ -10,6 +10,9 @@ class DrawingCanvasModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("DrawingCanvas")
 
+        /** The same decision DrawingCanvasView makes when it creates its pen backend. */
+        Constant("penBackend") { if (WaveInkHelper.isAvailable()) "wave" else "onyx" }
+
         /**
          * Trigger a full e-ink display refresh (GC waveform).
          * Drives every pixel to black then white, eliminating all ghosting.

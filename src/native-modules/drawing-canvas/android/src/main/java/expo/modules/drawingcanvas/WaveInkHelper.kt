@@ -16,6 +16,7 @@ class WaveInkHelper(
     private val onStrokeFinished: () -> Unit,
     private val onEraserDrawn: (List<FloatArray>) -> Unit = {},
     private val onEraserFinished: () -> Unit = {},
+    private val onPathIgnored: () -> Unit = {},
 ) : PenHelper {
     companion object {
         const val PRESSURE_SCALE = 4095f
@@ -31,7 +32,6 @@ class WaveInkHelper(
     private var width = 3f
     private var color = android.graphics.Color.BLACK
     private var style = InkSession.STYLE_PENCIL
-    private var excludeRects: List<Rect> = emptyList()
     private var limitRect: Rect? = null
     private var opened = false
 
@@ -39,11 +39,13 @@ class WaveInkHelper(
     private class PenPath(val erasing: Boolean, val points: MutableList<FloatArray>)
 
     // Frames arrive on the "wave-ink" reader thread, everything else runs on the UI thread.
-    // These three are the only state both touch; always under penLock.
+    // This is the only state both touch; always under penLock.
     private val penLock = Any()
     private var current: PenPath? = null
     private val finished = ArrayDeque<PenPath>()
     private var accepting = false
+    private var ignoring = false
+    private var excludeRects: List<Rect> = emptyList()
 
     private val session = InkSession(surfaceView, object : InkSession.Listener {
         override fun onPenDown(x: Float, y: Float, pressure: Float, tMs: Long) =
@@ -67,7 +69,13 @@ class WaveInkHelper(
 
     private fun beginPath(erasing: Boolean, x: Float, y: Float, pressure: Float, tMs: Long) {
         synchronized(penLock) {
-            current = if (accepting) PenPath(erasing, mutableListOf(penPoint(x, y, pressure, tMs.toFloat()))) else null
+            // inkd clips its live trace to the exclude rects but still reports the points.
+            ignoring = excludeRects.any { it.contains(x.toInt(), y.toInt()) }
+            current = if (accepting && !ignoring) {
+                PenPath(erasing, mutableListOf(penPoint(x, y, pressure, tMs.toFloat())))
+            } else {
+                null
+            }
         }
     }
 
@@ -85,6 +93,12 @@ class WaveInkHelper(
 
     private fun endPath(x: Float, y: Float, pressure: Float, tMs: Long) {
         synchronized(penLock) {
+            if (ignoring) {
+                ignoring = false
+                // It may have left the excluded area, and then inkd drew the rest of it.
+                surfaceView.post { onPathIgnored() }
+                return
+            }
             val path = current ?: return
             path.points.add(penPoint(x, y, pressure, tMs.toFloat()))
             finished.add(path)
@@ -131,7 +145,10 @@ class WaveInkHelper(
     override fun updateStrokeStyle(style: Int) { this.style = style; if (opened) session.setStyle(currentStyle()) }
     override fun updateStrokeColor(color: Int) { this.color = color; if (opened) session.setStyle(currentStyle()) }
     override fun updateStrokeWidth(width: Float) { this.width = width; if (opened) session.setStyle(currentStyle()) }
-    override fun updateExcludeRects(rects: List<Rect>) { excludeRects = rects; if (opened) session.setRegions(limits(), excludeRects) }
+    override fun updateExcludeRects(rects: List<Rect>) {
+        synchronized(penLock) { excludeRects = rects }
+        if (opened) session.setRegions(limits(), excludeRects)
+    }
 
     override fun openRawDrawing() {
         if (opened) return

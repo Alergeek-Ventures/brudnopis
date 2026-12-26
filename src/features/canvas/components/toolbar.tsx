@@ -22,8 +22,10 @@ type ToolbarProps = {
   newNoteDisabled: boolean;
   /** Toggle between collapsed and expanded. */
   onToggleExpand: () => void;
-  /** Reports the toolbar's on-screen bounds for SDK exclude-rect calculation. */
+  /** Reports the toolbar's on-screen bounds (always the expanded size). */
   onLayout: (event: LayoutChangeEvent) => void;
+  /** Reports the collapsed pill's bounds, relative to the toolbar. */
+  onPillLayout: (event: LayoutChangeEvent) => void;
 };
 
 // ── Constants ──────────────────────────────────────────────────
@@ -95,6 +97,7 @@ export function Toolbar({
   newNoteDisabled,
   onToggleExpand,
   onLayout,
+  onPillLayout,
 }: ToolbarProps) {
   const [persisted, setPersisted] = useAtom(penSettingsAtom);
   const {
@@ -247,38 +250,39 @@ export function Toolbar({
       {/* Collapsed pill — absolutely positioned over the invisible expanded
           layout. Only visible when collapsed. */}
       {!expanded ? (
-        <View className="absolute right-0 top-0 mr-2 mt-2 pr-safe pt-safe">
-          <View className="flex-row items-center rounded-lg border border-gray-300 bg-white">
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close note"
-              className="rounded-l-lg border-r border-gray-300 p-3 active:bg-gray-200"
-            >
-              <X size={26} color="black" />
-            </Pressable>
-            <Pressable
-              onPress={onNewNote}
-              disabled={newNoteDisabled}
-              accessibilityRole="button"
-              accessibilityLabel="New note"
-              accessibilityState={{ disabled: newNoteDisabled }}
-              className="border-r border-gray-300 p-3 active:bg-gray-200 disabled:opacity-40"
-            >
-              <FilePlus size={26} color="black" />
-            </Pressable>
-            <Pressable
-              onPress={onToggleExpand}
-              accessibilityRole="button"
-              accessibilityLabel="Expand toolbar"
-              className="rounded-r-lg p-3 active:bg-gray-200"
-            >
-              <ActiveIcon
-                size={26}
-                color={activeTool === 'eraser' ? '#888' : currentSettings.color}
-              />
-            </Pressable>
-          </View>
+        <View
+          className="absolute right-0 top-0 mr-safe-offset-2 mt-safe-offset-2 flex-row items-center rounded-lg border border-gray-300 bg-white"
+          onLayout={onPillLayout}
+        >
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close note"
+            className="rounded-l-lg border-r border-gray-300 p-3 active:bg-gray-200"
+          >
+            <X size={26} color="black" />
+          </Pressable>
+          <Pressable
+            onPress={onNewNote}
+            disabled={newNoteDisabled}
+            accessibilityRole="button"
+            accessibilityLabel="New note"
+            accessibilityState={{ disabled: newNoteDisabled }}
+            className="border-r border-gray-300 p-3 active:bg-gray-200 disabled:opacity-40"
+          >
+            <FilePlus size={26} color="black" />
+          </Pressable>
+          <Pressable
+            onPress={onToggleExpand}
+            accessibilityRole="button"
+            accessibilityLabel="Expand toolbar"
+            className="rounded-r-lg p-3 active:bg-gray-200"
+          >
+            <ActiveIcon
+              size={26}
+              color={activeTool === 'eraser' ? '#888' : currentSettings.color}
+            />
+          </Pressable>
         </View>
       ) : null}
     </View>

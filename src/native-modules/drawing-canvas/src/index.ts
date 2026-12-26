@@ -6,12 +6,19 @@ export type {
   EraseEndEvent,
   ExcludeRect,
   NativeStrokeData,
+  PenBackend,
   ReadyEvent,
   StrokeEndEvent,
 } from './DrawingCanvas.types';
+
+import type { PenBackend } from './DrawingCanvas.types';
+
 export { DrawingCanvasView } from './DrawingCanvasView';
 
 const DrawingCanvasModule = requireNativeModule('DrawingCanvas');
+
+/** The pen backend the native canvas uses on this device. */
+export const penBackend: PenBackend = DrawingCanvasModule.penBackend;
 
 /**
  * Trigger a full e-ink display refresh (GC waveform).

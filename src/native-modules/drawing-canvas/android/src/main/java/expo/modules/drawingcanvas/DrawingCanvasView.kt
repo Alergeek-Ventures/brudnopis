@@ -118,6 +118,9 @@ class DrawingCanvasView(
     // Wave system: strokes rasterised by libink on both sides (see WaveInkHelper)
     private var useWaveInk = false
 
+    // The exclude rects prop usually arrives before the surface, and so before the pen backend.
+    private var excludeRects: List<Rect> = emptyList()
+
     private val surfaceView = SurfaceView(context)
 
     private val surfaceCallback = object : SurfaceHolder.Callback {
@@ -236,7 +239,9 @@ class DrawingCanvasView(
                     onStrokeFinished = { refreshAfterStroke() },
                     onEraserDrawn = { points -> handleEraserPoints(points) },
                     onEraserFinished = { handleEraseEnd() },
+                    onPathIgnored = { drawBitmapToSurface() },
                 )
+                helper.updateExcludeRects(excludeRects)
                 helper.configure(strokePaint.strokeWidth, strokePaint.color,
                     WaveInkHelper.styleStringToInt(currentStrokeStyle), surfaceView.width, surfaceView.height)
                 onyxHelper = helper
@@ -774,16 +779,21 @@ class DrawingCanvasView(
      * Set the exclude rects — areas where the SDK should not capture pen input.
      * Called by the Expo Modules prop setter.
      *
-     * Each rect is a map with "x", "y", "width", "height" as Numbers.
+     * Each rect is a map with "x", "y", "width", "height" as Numbers, in dp as React Native
+     * reports layout. Wave Ink works in pixels. The Onyx path has always been given the dp
+     * numbers unconverted, and is left as it is.
      */
     fun setExcludeRectsProp(rects: List<Map<String, Any>>) {
+        val scale = if (WaveInkHelper.isAvailable()) resources.displayMetrics.density.toDouble() else 1.0
+        fun px(value: Any?): Int? = (value as? Number)?.let { (it.toDouble() * scale).toInt() }
         val nativeRects = rects.mapNotNull { map ->
-            val x = (map["x"] as? Number)?.toInt() ?: return@mapNotNull null
-            val y = (map["y"] as? Number)?.toInt() ?: return@mapNotNull null
-            val w = (map["width"] as? Number)?.toInt() ?: return@mapNotNull null
-            val h = (map["height"] as? Number)?.toInt() ?: return@mapNotNull null
+            val x = px(map["x"]) ?: return@mapNotNull null
+            val y = px(map["y"]) ?: return@mapNotNull null
+            val w = px(map["width"]) ?: return@mapNotNull null
+            val h = px(map["height"]) ?: return@mapNotNull null
             Rect(x, y, x + w, y + h)
         }
+        excludeRects = nativeRects
         try {
             (onyxHelper as? PenHelper)?.updateExcludeRects(nativeRects)
         } catch (_: Throwable) {}

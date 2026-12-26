@@ -5,7 +5,7 @@ import type {
   ReadyEvent,
   StrokeEndEvent,
 } from 'drawing-canvas';
-import { DrawingCanvasView as NativeDrawingCanvasView } from 'drawing-canvas';
+import { DrawingCanvasView as NativeDrawingCanvasView, penBackend } from 'drawing-canvas';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useAtom, useAtomValue } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ import { withUniwind } from 'uniwind';
 
 import { noteMachineAtom } from '@/features/canvas/atoms/note-machine';
 import { DEFAULT_PEN_SETTINGS, penSettingsAtom } from '@/features/canvas/atoms/pen-settings';
+import { toolbarExcludeRects } from '@/features/canvas/utilities/toolbar-exclude-rects';
 import type { Stroke, StrokeStyle } from '@/features/svg/types';
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '@/types/canvas';
@@ -149,7 +150,7 @@ function CanvasContent({
   };
 
   // ── Toolbar bounds → excludeRects ──────────────────────────
-  // Tracks the toolbar's on-screen bounds so the Onyx SDK doesn't
+  // Tracks the toolbar's on-screen bounds so the pen backend doesn't
   // capture stylus input over it. Updated via onLayout (no effects).
 
   const [toolbarRect, setToolbarRect] = useState<ExcludeRect | null>(null);
@@ -159,7 +160,18 @@ function CanvasContent({
     setToolbarRect({ x, y, width, height });
   };
 
-  const excludeRects = toolbarRect ? [toolbarRect] : undefined;
+  const [pillRect, setPillRect] = useState<ExcludeRect | null>(null);
+
+  const handlePillLayout = (event: LayoutChangeEvent) => {
+    const { x, y, width, height } = event.nativeEvent.layout;
+    setPillRect({ x, y, width, height });
+  };
+
+  const excludeRects = toolbarExcludeRects(penBackend, {
+    toolbar: toolbarRect,
+    pill: pillRect,
+    expanded: toolbarExpanded,
+  });
 
   // ── Toolbar expand / collapse → XState ─────────────────────
   // Pauses raw drawing when expanded (so color/width pickers get
@@ -215,6 +227,7 @@ function CanvasContent({
             }
             onToggleExpand={handleToggleToolbar}
             onLayout={handleToolbarLayout}
+            onPillLayout={handlePillLayout}
           />
         </>
       )}
