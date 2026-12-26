@@ -161,7 +161,13 @@ class WaveInkHelper(
         if (enabled) synchronized(penLock) { accepting = true } else finishCurrentPath()
         session.setEnabled(enabled)
     }
-    override fun toggleRawDrawing() { if (opened) { session.setEnabled(false); session.setEnabled(true) } }
+
+    /**
+     * Nothing to do. The Onyx SDK needs the off/on pair to show a redraw. inkd gives the panel back
+     * to the compositor by itself on eraser-up, and the pair would cut a stroke that has begun since.
+     */
+    override fun toggleRawDrawing() {}
+
     override fun close() {
         if (!opened) return
         session.close()
