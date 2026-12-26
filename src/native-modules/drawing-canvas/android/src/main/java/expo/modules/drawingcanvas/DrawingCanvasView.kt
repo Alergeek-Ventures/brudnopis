@@ -178,6 +178,18 @@ class DrawingCanvasView(
         surfaceView.layout(0, 0, r - l, b - t)
     }
 
+    /**
+     * The window shows the SurfaceView through a hole that it updates only in a layout pass of the
+     * whole window. React Native removes this view without one, and the hole would stay black over
+     * the next screen. Posted, so that the view is really gone by then. On Onyx refreshScreen()
+     * does this before the note closes.
+     */
+    override fun onDetachedFromWindow() {
+        val root = rootView
+        super.onDetachedFromWindow()
+        if (useWaveInk) root.post { root.requestLayout() }
+    }
+
     // ── Background rendering ───────────────────────────────────────
 
     /**
