@@ -35,37 +35,93 @@ class WaveInkHelper(
     private var limitRect: Rect? = null
     private var opened = false
 
+    /** One stroke or one eraser path, as a list of [x, y, pressure, timestamp]. */
+    private class PenPath(val erasing: Boolean, val points: MutableList<FloatArray>)
+
+    // Frames arrive on the "wave-ink" reader thread, everything else runs on the UI thread.
+    // These three are the only state both touch; always under penLock.
+    private val penLock = Any()
+    private var current: PenPath? = null
+    private val finished = ArrayDeque<PenPath>()
+    private var accepting = false
+
     private val session = InkSession(surfaceView, object : InkSession.Listener {
-        override fun onPenDown(x: Float, y: Float, pressure: Float, tMs: Long) {
-            onStrokeDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
-        }
-        override fun onPoints(points: FloatArray, count: Int) {
-            val list = ArrayList<FloatArray>(count)
-            for (i in 0 until count) {
-                list.add(floatArrayOf(points[i * 4], points[i * 4 + 1], points[i * 4 + 2] * PRESSURE_SCALE, points[i * 4 + 3]))
-            }
-            onStrokeDrawn(list)
-        }
-        override fun onPenUp(x: Float, y: Float, pressure: Float, tMs: Long) {
-            onStrokeDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
-            surfaceView.post { onStrokeFinished() }
-        }
-        override fun onEraserDown(x: Float, y: Float, pressure: Float, tMs: Long) {
-            onEraserDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
-        }
-        override fun onEraserPoints(points: FloatArray, count: Int) {
-            val list = ArrayList<FloatArray>(count)
-            for (i in 0 until count) list.add(floatArrayOf(points[i * 4], points[i * 4 + 1], points[i * 4 + 2] * PRESSURE_SCALE, points[i * 4 + 3]))
-            onEraserDrawn(list)
-        }
-        override fun onEraserUp(x: Float, y: Float, pressure: Float, tMs: Long) {
-            onEraserDrawn(listOf(floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs.toFloat())))
-            surfaceView.post { onEraserFinished() }
-        }
+        override fun onPenDown(x: Float, y: Float, pressure: Float, tMs: Long) =
+            beginPath(erasing = false, x, y, pressure, tMs)
+
+        override fun onPoints(points: FloatArray, count: Int) = extendPath(points, count)
+
+        override fun onPenUp(x: Float, y: Float, pressure: Float, tMs: Long) = endPath(x, y, pressure, tMs)
+
+        override fun onEraserDown(x: Float, y: Float, pressure: Float, tMs: Long) =
+            beginPath(erasing = true, x, y, pressure, tMs)
+
+        override fun onEraserPoints(points: FloatArray, count: Int) = extendPath(points, count)
+
+        override fun onEraserUp(x: Float, y: Float, pressure: Float, tMs: Long) = endPath(x, y, pressure, tMs)
+
         override fun onError(message: String) {
             android.util.Log.w("DrawingCanvas", "WaveInk: $message")
         }
     })
+
+    private fun beginPath(erasing: Boolean, x: Float, y: Float, pressure: Float, tMs: Long) {
+        synchronized(penLock) {
+            current = if (accepting) PenPath(erasing, mutableListOf(penPoint(x, y, pressure, tMs.toFloat()))) else null
+        }
+    }
+
+    // Points without a pen-down are dropped: after a pause inkd may still send the tail of a
+    // stroke that finishCurrentPath() has already closed.
+    private fun extendPath(points: FloatArray, count: Int) {
+        synchronized(penLock) {
+            val path = current ?: return
+            for (i in 0 until count) {
+                val o = i * 4
+                path.points.add(penPoint(points[o], points[o + 1], points[o + 2], points[o + 3]))
+            }
+        }
+    }
+
+    private fun endPath(x: Float, y: Float, pressure: Float, tMs: Long) {
+        synchronized(penLock) {
+            val path = current ?: return
+            path.points.add(penPoint(x, y, pressure, tMs.toFloat()))
+            finished.add(path)
+            current = null
+        }
+        surfaceView.post { deliverFinishedPaths() }
+    }
+
+    private fun penPoint(x: Float, y: Float, pressure: Float, tMs: Float) =
+        floatArrayOf(x, y, pressure * PRESSURE_SCALE, tMs)
+
+    /** UI thread: pass finished paths on, oldest first. */
+    private fun deliverFinishedPaths() {
+        while (true) {
+            val path = synchronized(penLock) { finished.removeFirstOrNull() } ?: return
+            if (path.erasing) {
+                onEraserDrawn(path.points)
+                onEraserFinished()
+            } else {
+                onStrokeDrawn(path.points)
+                onStrokeFinished()
+            }
+        }
+    }
+
+    /**
+     * UI thread: stop taking pen input. A path with the pen still down ends with the points it
+     * has; inkd reports no pen-up for it.
+     */
+    private fun finishCurrentPath() {
+        synchronized(penLock) {
+            accepting = false
+            current?.let { finished.add(it) }
+            current = null
+        }
+        deliverFinishedPaths()
+    }
 
     override fun configure(strokeWidth: Float, strokeColor: Int, strokeStyle: Int, viewWidth: Int, viewHeight: Int) {
         width = strokeWidth; color = strokeColor; style = strokeStyle
@@ -79,12 +135,22 @@ class WaveInkHelper(
 
     override fun openRawDrawing() {
         if (opened) return
+        synchronized(penLock) { accepting = true }
         session.open(currentStyle(), limits(), excludeRects)
         opened = true
     }
-    override fun setRawDrawingEnabled(enabled: Boolean) { if (opened) session.setEnabled(enabled) }
+    override fun setRawDrawingEnabled(enabled: Boolean) {
+        if (!opened) return
+        if (enabled) synchronized(penLock) { accepting = true } else finishCurrentPath()
+        session.setEnabled(enabled)
+    }
     override fun toggleRawDrawing() { if (opened) { session.setEnabled(false); session.setEnabled(true) } }
-    override fun close() { if (opened) { session.close(); opened = false } }
+    override fun close() {
+        if (!opened) return
+        session.close()
+        opened = false
+        finishCurrentPath()
+    }
 
     private fun currentStyle() = InkSession.Style(style, width, color, antialias = false)
     private fun limits(): List<Rect> = limitRect?.let { listOf(it) } ?: emptyList()
