@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
@@ -120,6 +121,9 @@ class DrawingCanvasView(
 
     // The exclude rects prop usually arrives before the surface, and so before the pen backend.
     private var excludeRects: List<Rect> = emptyList()
+
+    /** When the last stroke or erase was sent to JS (elapsedRealtime). */
+    private var lastPenEventAt = 0L
 
     private val surfaceView = SurfaceView(context)
 
@@ -310,17 +314,23 @@ class DrawingCanvasView(
      * up-to-date content while drawing is paused.
      *
      * Call resumeDrawing() to re-enable. Does NOT null the OnyxHelper.
+     *
+     * @return true when no stroke or erase can still be on its way to JS. Events and the result
+     * of this call travel separately, so the last event must be PEN_EVENT_SETTLE_MS old. Wave Ink
+     * only: it finishes a stroke in progress here. The Onyx SDK may report one later.
      */
-    fun pauseDrawing() {
+    fun pauseDrawing(): Boolean {
         try {
-            val helper = onyxHelper as? PenHelper ?: return
+            val helper = onyxHelper as? PenHelper ?: return false
             // Blit current bitmap to the SurfaceView BEFORE disabling raw drawing
             // so strokes remain visible when the e-ink screen unfreezes.
             drawBitmapToSurface()
             helper.setRawDrawingEnabled(false)
             android.util.Log.i("DrawingCanvas", "Raw drawing paused (with blit)")
+            return useWaveInk && SystemClock.elapsedRealtime() - lastPenEventAt >= PEN_EVENT_SETTLE_MS
         } catch (e: Throwable) {
             android.util.Log.w("DrawingCanvas", "pauseDrawing failed: ${e.message}")
+            return false
         }
     }
 
@@ -497,6 +507,7 @@ class DrawingCanvasView(
 
         currentStrokePoints.clear()
 
+        lastPenEventAt = SystemClock.elapsedRealtime()
         onStrokeEnd(mapOf(
             "pathCount" to strokeCount,
             "points" to pointsString,
@@ -539,6 +550,7 @@ class DrawingCanvasView(
         forceScreenRefresh()
 
         // Report erased indices to JS (already sorted descending)
+        lastPenEventAt = SystemClock.elapsedRealtime()
         onEraseEnd(mapOf(
             "indices" to erasedIndices,
         ))
@@ -890,5 +902,10 @@ class DrawingCanvasView(
         bitmap = null
         bitmapCanvas = null
         android.util.Log.i("DrawingCanvas", "cleanup: DONE")
+    }
+
+    private companion object {
+        /** The time the note machine waits for late pen events (SAVE_DEBOUNCE_MS in note.ts). */
+        const val PEN_EVENT_SETTLE_MS = 1000L
     }
 }

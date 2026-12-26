@@ -1,8 +1,8 @@
 import type { DrawingCanvasRef, NativeStrokeData } from 'drawing-canvas';
-import { refreshScreen } from 'drawing-canvas';
+import { penBackend, refreshScreen } from 'drawing-canvas';
 import type { MutableRefObject } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { type ActorRefFrom, assign, fromCallback, fromPromise, setup } from 'xstate';
+import { type ActorRefFrom, and, assign, fromCallback, fromPromise, not, setup } from 'xstate';
 import { createDocument, loadDocument, saveDocument } from '@/features/storage/utilities/storage';
 import type { BackgroundPattern, Stroke, StrokeStyle } from '@/features/svg/types';
 import { decodePoints, encodePoints } from '@/features/svg/utilities/points';
@@ -36,7 +36,7 @@ type NoteMachineContext = {
   pendingIntent: 'close' | 'new-note' | null;
   intentPauseNeeded: boolean;
   /** The one pause started for the current background/intent transition. */
-  pausePromise: Promise<void> | null;
+  pausePromise: Promise<boolean> | null;
   currentBackgrounded: boolean;
   foregroundRestoreNeeded: boolean;
   surfaceRecreated: boolean;
@@ -141,22 +141,20 @@ const resetCanvas = fromPromise(
   },
 );
 
+/** Resolves to true when no stroke or erase can still arrive (see pauseDrawing). */
 const pauseForIntent = fromPromise(
   async ({
     input,
   }: {
     input: {
       canvasRef: MutableRefObject<DrawingCanvasRef | null>;
-      pausePromise: Promise<void> | null;
+      pausePromise: Promise<boolean> | null;
     };
   }) => {
-    if (input.pausePromise) {
-      await input.pausePromise;
-      return;
-    }
+    if (input.pausePromise) return input.pausePromise;
     const canvas = input.canvasRef.current;
     if (!canvas) throw new Error('Canvas ref is null while pausing for intent');
-    await canvas.pauseDrawing();
+    return canvas.pauseDrawing();
   },
 );
 
@@ -183,8 +181,12 @@ const resumeAfterReset = fromPromise(
  *
  * Raw drawing is already stopped by the `stopDrawing` entry action on
  * `stopping`, so we only need the GC waveform refresh here.
+ *
+ * Not on the Wave ROM: it refreshes the panel itself when the window changes
+ * to the document list, so this would be a second flash.
  */
 const einkRefresh = fromPromise(async () => {
+  if (penBackend === 'wave') return;
   console.debug('[note:einkRefresh] refreshing screen');
   await refreshScreen();
   console.debug('[note:einkRefresh] refreshScreen complete');
@@ -850,6 +852,19 @@ export const noteMachine = setup({
               {
                 guard: ({ context }) =>
                   !context.currentBackgrounded && context.pendingIntent === null,
+                target: 'deciding',
+                actions: ['clearIntentPause', 'clearPausePromise'],
+              },
+              {
+                // Nothing to save and nothing left to arrive: close at once.
+                // A pause started for the background may be long over.
+                guard: and([
+                  ({ context }) => context.pausePromise === null,
+                  ({ event }) => event.output,
+                  'isPendingClose',
+                  not('hasUnsavedChanges'),
+                  not('isCurrentlyBackgrounded'),
+                ]),
                 target: 'deciding',
                 actions: ['clearIntentPause', 'clearPausePromise'],
               },

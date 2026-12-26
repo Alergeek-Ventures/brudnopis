@@ -28,7 +28,16 @@ mockVirtual('@/features/svg/utilities/svg-parser', () => ({
 mockVirtual('@/features/svg/utilities/svg-serializer', () => ({
   serializeSvgDocument: (strokes: unknown[]) => `<svg strokes="${strokes.length}"></svg>`,
 }));
-vi.mock('drawing-canvas', () => ({ refreshScreen: vi.fn(() => Promise.resolve()) }));
+const drawingCanvas = vi.hoisted(() => ({
+  penBackend: 'onyx' as 'onyx' | 'wave',
+  refreshScreen: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('drawing-canvas', () => ({
+  get penBackend() {
+    return drawingCanvas.penBackend;
+  },
+  refreshScreen: drawingCanvas.refreshScreen,
+}));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
 }));
@@ -53,7 +62,8 @@ const deferred = <T>(): Deferred<T> => {
 const canvas = {
   loadStrokes: vi.fn(() => Promise.resolve()),
   startDrawing: vi.fn(() => Promise.resolve()),
-  pauseDrawing: vi.fn(() => Promise.resolve()),
+  // false: the Onyx backend never promises that no late stroke will come.
+  pauseDrawing: vi.fn(() => Promise.resolve(false)),
   resumeDrawing: vi.fn(() => Promise.resolve()),
   stopDrawing: vi.fn(() => Promise.resolve()),
   clear: vi.fn(() => Promise.resolve()),
@@ -114,7 +124,8 @@ describe('note persistence lifecycle', () => {
     storage.saveDocument.mockResolvedValue(undefined);
     canvas.loadStrokes.mockResolvedValue(undefined);
     canvas.startDrawing.mockResolvedValue(undefined);
-    canvas.pauseDrawing.mockResolvedValue(undefined);
+    canvas.pauseDrawing.mockResolvedValue(false);
+    drawingCanvas.penBackend = 'onyx';
     canvas.clear.mockResolvedValue(undefined);
   });
 
@@ -294,7 +305,7 @@ describe('note persistence lifecycle', () => {
   });
 
   it('awaits intent pause and quiet settling, including a late stroke', async () => {
-    const pause = deferred<void>();
+    const pause = deferred<boolean>();
     canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
     const { actor } = await startNote('saf://existing');
     vi.useFakeTimers();
@@ -302,7 +313,7 @@ describe('note persistence lifecycle', () => {
     actor.send({ type: 'NEW_NOTE' });
     await flush();
     expect(storage.saveDocument).not.toHaveBeenCalled();
-    pause.resolve();
+    pause.resolve(false);
     await flush();
     vi.advanceTimersByTime(999);
     await flush();
@@ -402,7 +413,7 @@ describe('note persistence lifecycle', () => {
     const calls: string[] = [];
     canvas.pauseDrawing.mockImplementationOnce(() => {
       calls.push('pause');
-      return Promise.resolve();
+      return Promise.resolve(false);
     });
     canvas.clear.mockImplementationOnce(() => {
       calls.push('clear');
@@ -495,14 +506,14 @@ describe('note persistence lifecycle', () => {
   });
 
   it('clean existing CLOSE waits for pause and settle, capturing a late stroke', async () => {
-    const pause = deferred<void>();
+    const pause = deferred<boolean>();
     canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
     const navigate = vi.fn(() => Promise.resolve());
     const { actor } = await startNote('saf://existing', navigate);
     vi.useFakeTimers();
     actor.send({ type: 'CLOSE_NOTE' });
     await flush();
-    pause.resolve();
+    pause.resolve(false);
     await flush();
     vi.advanceTimersByTime(999);
     actor.send({ type: 'STROKE_END', points: '0,0,1,1', color: '#000', width: 2 });
@@ -519,8 +530,89 @@ describe('note persistence lifecycle', () => {
     vi.useRealTimers();
   });
 
+  it('closes a saved note on Wave at once, without the settle wait or a refresh', async () => {
+    drawingCanvas.penBackend = 'wave';
+    canvas.pauseDrawing.mockResolvedValueOnce(true);
+    const navigate = vi.fn();
+    const { actor } = await startNote('saf://existing', navigate);
+    vi.useFakeTimers();
+    drawingCanvas.refreshScreen.mockClear();
+    actor.send({ type: 'CLOSE_NOTE' });
+    await flush();
+    await flush();
+    expect(canvas.stopDrawing).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(drawingCanvas.refreshScreen).not.toHaveBeenCalled();
+    expect(storage.saveDocument).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().value).toBe('idle');
+  });
+
+  it('settles on close when its pause is left over from an earlier background event', async () => {
+    drawingCanvas.penBackend = 'wave';
+    canvas.pauseDrawing.mockResolvedValue(true);
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    // 'change' and 'blur' both report one switch to the background.
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    vi.advanceTimersByTime(1000);
+    await flush();
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    actor.send({ type: 'CLOSE_NOTE' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+  });
+
+  it('still settles on close when a stroke may be on its way', async () => {
+    drawingCanvas.penBackend = 'wave';
+    canvas.pauseDrawing.mockResolvedValueOnce(false);
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'CLOSE_NOTE' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+    stroke(actor);
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument.mock.calls.at(-1)?.[1]).toContain('strokes="2"');
+  });
+
+  it('still settles on close with unsaved strokes, and saves them', async () => {
+    drawingCanvas.penBackend = 'wave';
+    canvas.pauseDrawing.mockResolvedValueOnce(true);
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    stroke(actor);
+    actor.send({ type: 'CLOSE_NOTE' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the screen before leaving on Onyx', async () => {
+    const navigate = vi.fn();
+    const { actor } = await startNote('saf://existing', navigate);
+    vi.useFakeTimers();
+    drawingCanvas.refreshScreen.mockClear();
+    actor.send({ type: 'CLOSE_NOTE' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+    vi.advanceTimersByTime(1000);
+    await flush();
+    await flush();
+    expect(drawingCanvas.refreshScreen).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
   it('defers background persistence until pause and quiet settling complete', async () => {
-    const pause = deferred<void>();
+    const pause = deferred<boolean>();
     canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
     const { actor } = await startNote();
     vi.useFakeTimers();
@@ -532,7 +624,7 @@ describe('note persistence lifecycle', () => {
     expect(storage.createDocument).not.toHaveBeenCalled();
     expect(storage.saveDocument).not.toHaveBeenCalled();
 
-    pause.resolve();
+    pause.resolve(false);
     await flush();
     vi.advanceTimersByTime(999);
     await flush();
@@ -551,7 +643,7 @@ describe('note persistence lifecycle', () => {
 
   it('starts pause immediately during an unresolved autosave and awaits that pause once', async () => {
     const write = deferred<void>();
-    const pause = deferred<void>();
+    const pause = deferred<boolean>();
     storage.saveDocument.mockReturnValueOnce(write.promise);
     canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
     const { actor } = await startNote('saf://existing');
@@ -570,7 +662,7 @@ describe('note persistence lifecycle', () => {
     expect(actor.getSnapshot().value).toEqual({ saving: 'pausing' });
     expect(canvas.pauseDrawing).toHaveBeenCalledTimes(1);
 
-    pause.resolve();
+    pause.resolve(false);
     await flush();
     vi.advanceTimersByTime(1000);
     await flush();
@@ -580,7 +672,7 @@ describe('note persistence lifecycle', () => {
   });
 
   it('settles clean background before pausing, retaining a late stroke', async () => {
-    const pause = deferred<void>();
+    const pause = deferred<boolean>();
     canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
     const { actor } = await startNote('saf://existing');
     vi.useFakeTimers();
@@ -589,7 +681,7 @@ describe('note persistence lifecycle', () => {
     expect(actor.getSnapshot().value).toEqual({ saving: 'pausing' });
     expect(canvas.pauseDrawing).toHaveBeenCalledTimes(1);
 
-    pause.resolve();
+    pause.resolve(false);
     await flush();
     vi.advanceTimersByTime(999);
     stroke(actor);
@@ -660,7 +752,7 @@ describe('note persistence lifecycle', () => {
   });
 
   it('retries reset after background and uses startDrawing for a recreated surface', async () => {
-    const firstPause = deferred<void>();
+    const firstPause = deferred<boolean>();
     canvas.pauseDrawing.mockReturnValueOnce(firstPause.promise);
     const { actor } = await startNote('saf://existing');
     const startupStart = canvas.startDrawing.mock.calls.length;
@@ -675,7 +767,7 @@ describe('note persistence lifecycle', () => {
     actor.send({ type: 'APP_BACKGROUND' });
     actor.send({ type: 'CANVAS_READY' });
     actor.send({ type: 'APP_FOREGROUND' });
-    firstPause.resolve();
+    firstPause.resolve(false);
     await flush();
     vi.advanceTimersByTime(1000);
     await flush();

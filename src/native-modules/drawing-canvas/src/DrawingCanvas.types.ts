@@ -86,8 +86,11 @@ export type DrawingCanvasRef = {
    * Temporarily disable raw drawing — unfreezes the e-ink screen so overlay
    * views (toolbar) receive touch events. Blits the bitmap to the surface
    * first so current content stays visible. Call resumeDrawing() to re-enable.
+   *
+   * Resolves to true when no stroke or erase event can still arrive. Always
+   * false on Onyx, where the caller has to wait for late events.
    */
-  pauseDrawing: () => Promise<void>;
+  pauseDrawing: () => Promise<boolean>;
   /**
    * Re-enable raw drawing after a pause. Freezes the e-ink screen again
    * and resumes stylus input capture.
