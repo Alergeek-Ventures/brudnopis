@@ -694,6 +694,50 @@ describe('note persistence lifecycle', () => {
     vi.useRealTimers();
   });
 
+  it('saves a stroke that going to the background cut off on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const { actor, strokesRef } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+    const before = strokesRef.current.length;
+    stroke(actor);
+    await flush();
+    expect(strokesRef.current).toHaveLength(before + 1);
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+  });
+
+  it('saves and redraws a stroke cut off while a new note waits in the background', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const clear = deferred<void>();
+    canvas.clear.mockReturnValueOnce(clear.promise);
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'NEW_NOTE' });
+    await flush();
+    vi.advanceTimersByTime(1000);
+    await flush();
+    actor.send({ type: 'APP_BACKGROUND' });
+    clear.resolve();
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ reset: 'waitingToRestore' });
+    stroke(actor);
+    await flush();
+    expect(storage.createDocument).toHaveBeenCalledTimes(1);
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://one', expect.any(String));
+    canvas.loadStrokes.mockClear();
+    actor.send({ type: 'CANVAS_READY' });
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    await flush();
+    expect(canvas.loadStrokes).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
   it('does not create a document for blank clean background', async () => {
     const { actor } = await startNote();
     vi.useFakeTimers();

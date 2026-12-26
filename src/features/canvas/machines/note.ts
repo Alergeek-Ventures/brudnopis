@@ -327,6 +327,9 @@ export const noteMachine = setup({
     refetchAndNavigate: fromPromise(async () => {}),
   },
   guards: {
+    // On Wave, pauseDrawing finishes a stroke in progress, so an event can
+    // follow the pause that led into a background state.
+    isWave: () => penBackend === 'wave',
     isCurrentlyBackgrounded: ({ context }) => context.currentBackgrounded,
     needsForegroundRestore: ({ context }) => context.foregroundRestoreNeeded,
     isSurfaceRecreated: ({ context }) => context.surfaceRecreated,
@@ -709,6 +712,16 @@ export const noteMachine = setup({
             surfaceRecreated: {},
           },
           on: {
+            STROKE_END: {
+              guard: 'isWave',
+              target: '#note.saving.deciding',
+              actions: 'recordStroke',
+            },
+            ERASE_END: {
+              guard: 'isWave',
+              target: '#note.saving.deciding',
+              actions: 'recordErase',
+            },
             APP_FOREGROUND: [
               {
                 guard: ({ context }) => context.pendingIntent !== null && context.intentPauseNeeded,
@@ -1059,6 +1072,12 @@ export const noteMachine = setup({
         },
         waitingToRestore: {
           on: {
+            // No longer an empty note: save it and come back as any other note does.
+            STROKE_END: {
+              guard: 'isWave',
+              target: '#note.saving.deciding',
+              actions: 'recordStroke',
+            },
             APP_BACKGROUND: { target: 'waitingToRestore', actions: 'markBackground' },
             CANVAS_READY: { actions: 'markSurfaceRecreated' },
             APP_FOREGROUND: { target: 'restoring', actions: 'markForeground' },
