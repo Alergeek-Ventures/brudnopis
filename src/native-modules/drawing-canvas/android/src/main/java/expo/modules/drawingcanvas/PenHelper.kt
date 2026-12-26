@@ -15,5 +15,7 @@ interface PenHelper {
     fun openRawDrawing()
     fun setRawDrawingEnabled(enabled: Boolean)
     fun toggleRawDrawing()
+    /** The app is about to change the screen: show it at once instead of when the pen has rested. */
+    fun yieldScreen()
     fun close()
 }

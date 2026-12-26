@@ -65,6 +65,7 @@ const canvas = {
   // false: the Onyx backend never promises that no late stroke will come.
   pauseDrawing: vi.fn(() => Promise.resolve(false)),
   resumeDrawing: vi.fn(() => Promise.resolve()),
+  yieldScreen: vi.fn(() => Promise.resolve()),
   stopDrawing: vi.fn(() => Promise.resolve()),
   clear: vi.fn(() => Promise.resolve()),
 };

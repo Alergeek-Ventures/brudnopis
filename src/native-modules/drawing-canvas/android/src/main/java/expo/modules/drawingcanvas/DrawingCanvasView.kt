@@ -348,6 +348,11 @@ class DrawingCanvasView(
         }
     }
 
+    /** A control over the canvas was touched. Drawing stays on. */
+    fun yieldScreen() {
+        (onyxHelper as? PenHelper)?.yieldScreen()
+    }
+
     private fun handleStrokePoints(points: List<FloatArray>) {
         if (points.isEmpty()) return
 

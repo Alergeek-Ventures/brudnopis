@@ -177,6 +177,9 @@ class OnyxHelper(
         touchHelper.setRawDrawingEnabled(true)
     }
 
+    /** Nothing to do: only the Wave daemon keeps the panel for a while after a stroke. */
+    override fun yieldScreen() {}
+
     override fun close() {
         try {
             android.util.Log.i("DrawingCanvas", "OnyxHelper.close: disabling raw drawing")

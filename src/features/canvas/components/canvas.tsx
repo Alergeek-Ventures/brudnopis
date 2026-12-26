@@ -190,6 +190,11 @@ function CanvasContent({
     send({ type: 'TOOLBAR_COLLAPSED' });
   };
 
+  // Shows the pressed state of a button at once, even right after a stroke.
+  const handleToolbarTouchStart = () => {
+    void canvasRef.current?.yieldScreen();
+  };
+
   const penType = activeTool === 'eraser' ? undefined : currentStyle;
   const strokeColor = activeTool === 'eraser' ? undefined : currentPen.color;
   const strokeWidth = activeTool === 'eraser' ? undefined : currentPen.width;
@@ -228,6 +233,7 @@ function CanvasContent({
             onToggleExpand={handleToggleToolbar}
             onLayout={handleToolbarLayout}
             onPillLayout={handlePillLayout}
+            onTouchStart={handleToolbarTouchStart}
           />
         </>
       )}

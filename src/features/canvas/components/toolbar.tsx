@@ -26,6 +26,8 @@ type ToolbarProps = {
   onLayout: (event: LayoutChangeEvent) => void;
   /** Reports the collapsed pill's bounds, relative to the toolbar. */
   onPillLayout: (event: LayoutChangeEvent) => void;
+  /** Any touch on the visible toolbar, before the control under it reacts. */
+  onTouchStart: () => void;
 };
 
 // ── Constants ──────────────────────────────────────────────────
@@ -98,6 +100,7 @@ export function Toolbar({
   onToggleExpand,
   onLayout,
   onPillLayout,
+  onTouchStart,
 }: ToolbarProps) {
   const [persisted, setPersisted] = useAtom(penSettingsAtom);
   const {
@@ -149,8 +152,10 @@ export function Toolbar({
   return (
     <View className="absolute right-0 top-0 z-20 mr-2 mt-2 pt-safe pr-safe" onLayout={onLayout}>
       {/* Expanded content — always in tree for constant native bounds.
-          Invisible + non-interactive when collapsed. */}
+          Invisible + non-interactive when collapsed. onTouchStart is not on the
+          container: that covers canvas next to the collapsed pill. */}
       <View
+        onTouchStart={onTouchStart}
         style={expanded ? undefined : { opacity: 0 }}
         pointerEvents={expanded ? 'auto' : 'none'}
       >
@@ -253,6 +258,7 @@ export function Toolbar({
         <View
           className="absolute right-0 top-0 mr-safe-offset-2 mt-safe-offset-2 flex-row items-center rounded-lg border border-gray-300 bg-white"
           onLayout={onPillLayout}
+          onTouchStart={onTouchStart}
         >
           <Pressable
             onPress={onClose}

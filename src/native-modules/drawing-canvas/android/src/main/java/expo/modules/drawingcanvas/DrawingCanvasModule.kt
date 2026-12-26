@@ -85,6 +85,10 @@ class DrawingCanvasModule : Module() {
                 view.resumeDrawing()
             }
 
+            AsyncFunction("yieldScreen") { view: DrawingCanvasView ->
+                view.yieldScreen()
+            }
+
             AsyncFunction("clear") { view: DrawingCanvasView ->
                 view.clear()
             }

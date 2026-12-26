@@ -168,6 +168,8 @@ class WaveInkHelper(
      */
     override fun toggleRawDrawing() {}
 
+    override fun yieldScreen() { if (opened) session.yieldScreen() }
+
     override fun close() {
         if (!opened) return
         session.close()

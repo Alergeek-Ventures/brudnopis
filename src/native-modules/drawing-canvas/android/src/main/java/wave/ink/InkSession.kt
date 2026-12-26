@@ -76,6 +76,12 @@ class InkSession(private val hostView: View, private val listener: Listener) {
 
     fun setEnabled(enabled: Boolean) = send("ENABLE ${if (enabled) 1 else 0}")
 
+    /**
+     * Give the panel back to the system now instead of about a second after the last stroke, so that
+     * a change made by the app is visible at once. The session goes on.
+     */
+    fun yieldScreen() = send("YIELD")
+
     @Synchronized
     fun close() {
         try { send("STOP") } catch (_: Exception) {}
@@ -120,7 +126,8 @@ class InkSession(private val hostView: View, private val listener: Listener) {
                     else -> { // text reply line
                         textBuf.setLength(0); textBuf.append(b.toChar())
                         while (true) { val c = input.read(); if (c < 0 || c == '\n'.code) break; textBuf.append(c.toChar()) }
-                        if (textBuf.startsWith("ERR")) listener.onError(textBuf.toString())
+                        // "ERR unknown": an older daemon without YIELD. It gives the panel back later.
+                        if (textBuf.startsWith("ERR") && textBuf.toString() != "ERR unknown") listener.onError(textBuf.toString())
                     }
                 }
             }

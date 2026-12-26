@@ -96,6 +96,11 @@ export type DrawingCanvasRef = {
    * and resumes stylus input capture.
    */
   resumeDrawing: () => Promise<void>;
+  /**
+   * Show the next change of the app's own UI at once. After a stroke the Wave system holds such
+   * changes back for about a second. Drawing stays on. Does nothing on Onyx.
+   */
+  yieldScreen: () => Promise<void>;
   clear: () => Promise<void>;
   loadStrokes: (strokes: NativeStrokeData[]) => Promise<void>;
 };
