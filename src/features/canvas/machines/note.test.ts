@@ -548,25 +548,46 @@ describe('note persistence lifecycle', () => {
     expect(actor.getSnapshot().value).toBe('idle');
   });
 
-  it('settles on close when its pause is left over from an earlier background event', async () => {
+  it('pauses the pen again and closes at once after a trip to the background on Wave', async () => {
     drawingCanvas.penBackend = 'wave';
     canvas.pauseDrawing.mockResolvedValue(true);
-    const { actor } = await startNote('saf://existing');
+    const navigate = vi.fn();
+    const { actor } = await startNote('saf://existing', navigate);
     vi.useFakeTimers();
     // 'change' and 'blur' both report one switch to the background.
     actor.send({ type: 'APP_BACKGROUND' });
     await flush();
     actor.send({ type: 'APP_BACKGROUND' });
-    await flush();
-    vi.advanceTimersByTime(1000);
-    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
     actor.send({ type: 'APP_FOREGROUND' });
     await flush();
     await flush();
     expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    canvas.pauseDrawing.mockClear();
     actor.send({ type: 'CLOSE_NOTE' });
     await flush();
-    expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+    await flush();
+    expect(canvas.pauseDrawing).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the pen on when a note is saved after a trip to the background on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const { actor } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await vi.advanceTimersByTimeAsync(1000);
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    await flush();
+    canvas.pauseDrawing.mockClear();
+    stroke(actor);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(canvas.pauseDrawing).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
   });
 
   it('still settles on close when a stroke may be on its way', async () => {

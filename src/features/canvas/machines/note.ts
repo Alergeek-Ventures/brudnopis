@@ -468,10 +468,13 @@ export const noteMachine = setup({
       foregroundRestoreNeeded: () => true,
     }),
     markSurfaceRecreated: assign({ surfaceRecreated: () => true }),
-    clearRestoreFlags: assign({
-      foregroundRestoreNeeded: () => false,
-      surfaceRecreated: () => false,
-    }),
+    clearRestoreFlags: assign(() => ({
+      foregroundRestoreNeeded: false,
+      surfaceRecreated: false,
+      // The pen is on again, so a pause left from the background is over. Kept,
+      // it would stand in for the pause of the next close.
+      ...(penBackend === 'wave' && { pausePromise: null, intentPauseNeeded: false }),
+    })),
     resetFailure: ({ context, event }) => {
       console.error('[note:reset] reset failed; retaining current note', event);
       if (!context.currentBackgrounded) {
