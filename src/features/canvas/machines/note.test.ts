@@ -543,6 +543,10 @@ describe('note persistence lifecycle', () => {
     await flush();
     expect(canvas.stopDrawing).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledTimes(1);
+    // stopDrawing covers the canvas; leaving first would show a black hole.
+    expect(canvas.stopDrawing.mock.invocationCallOrder[0]).toBeLessThan(
+      navigate.mock.invocationCallOrder[0],
+    );
     expect(drawingCanvas.refreshScreen).not.toHaveBeenCalled();
     expect(storage.saveDocument).not.toHaveBeenCalled();
     expect(actor.getSnapshot().value).toBe('idle');

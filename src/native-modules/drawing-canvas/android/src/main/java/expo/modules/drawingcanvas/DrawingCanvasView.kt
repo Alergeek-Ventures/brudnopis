@@ -12,6 +12,7 @@ import android.graphics.Region
 import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -127,6 +128,9 @@ class DrawingCanvasView(
 
     private val surfaceView = SurfaceView(context)
 
+    /** Lies over the SurfaceView once drawing has stopped, see coverSurface(). */
+    private var surfaceCover: View? = null
+
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             val w = surfaceView.width
@@ -180,9 +184,24 @@ class DrawingCanvasView(
 
     /**
      * The window shows the SurfaceView through a hole that it updates only in a layout pass of the
-     * whole window. React Native removes this view without one, and the hole would stay black over
-     * the next screen. Posted, so that the view is really gone by then. On Onyx refreshScreen()
-     * does this before the note closes.
+     * whole window, and React Native removes this view without one. A hole that is still open when
+     * the SurfaceView is gone is black. An opaque view on top closes it while the SurfaceView is
+     * still there. Not left to the "Saving…" overlay, which may not be mounted yet. On Onyx
+     * refreshScreen() asks for the layout pass before the note closes.
+     */
+    private fun coverSurface() {
+        if (surfaceCover != null) return
+        val cover = View(context)
+        cover.setBackgroundColor(Color.WHITE)
+        addView(cover)
+        cover.layout(0, 0, width, height) // React Native lays out only its own views
+        surfaceCover = cover
+        rootView.requestLayout()
+    }
+
+    /**
+     * For a note screen removed without stopDrawing(): closes the hole afterwards, see
+     * coverSurface(). Posted, so that the view is really gone by then.
      */
     override fun onDetachedFromWindow() {
         val root = rootView
@@ -303,7 +322,7 @@ class DrawingCanvasView(
     /**
      * Close raw drawing mode permanently — disables SDK input capture and
      * releases resources. The SurfaceView surface stays alive so the bitmap
-     * remains visible until the view unmounts.
+     * remains visible until the view unmounts. On Wave a white cover hides it.
      *
      * Blits the current bitmap to the SurfaceView BEFORE closing raw drawing
      * so the e-ink panel shows up-to-date content (including new strokes drawn
@@ -316,6 +335,7 @@ class DrawingCanvasView(
         android.util.Log.i("DrawingCanvas", "stopDrawing: ENTERED")
         drawBitmapToSurface()
         closeTouchHelper()
+        if (useWaveInk) coverSurface()
         android.util.Log.i("DrawingCanvas", "stopDrawing: DONE")
     }
 
