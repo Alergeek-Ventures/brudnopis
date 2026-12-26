@@ -328,7 +328,8 @@ export const noteMachine = setup({
   },
   guards: {
     // On Wave, pauseDrawing finishes a stroke in progress, so an event can
-    // follow the pause that led into a background state.
+    // follow the pause that led into a background state. It also guards the
+    // restore after a failed save, to keep the Onyx sequence as it was.
     isWave: () => penBackend === 'wave',
     isCurrentlyBackgrounded: ({ context }) => context.currentBackgrounded,
     needsForegroundRestore: ({ context }) => context.foregroundRestoreNeeded,
@@ -956,6 +957,17 @@ export const noteMachine = setup({
                 actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
               },
               {
+                guard: and(['isWave', 'isSurfaceRecreated']),
+                target: '#note.editing.resumingFresh',
+                actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
+              },
+              {
+                // Back in the foreground before the save failed: the pen is still paused.
+                guard: and(['isWave', 'needsForegroundRestore']),
+                target: '#note.editing.resumingPaused',
+                actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
+              },
+              {
                 target: '#note.editing.dirty',
                 actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
               },
@@ -1011,6 +1023,17 @@ export const noteMachine = setup({
               {
                 guard: 'isCurrentlyBackgrounded',
                 target: '#note.editing.backgrounded',
+                actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
+              },
+              {
+                guard: and(['isWave', 'isSurfaceRecreated']),
+                target: '#note.editing.resumingFresh',
+                actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
+              },
+              {
+                // Back in the foreground before the save failed: the pen is still paused.
+                guard: and(['isWave', 'needsForegroundRestore']),
+                target: '#note.editing.resumingPaused',
                 actions: ['saveFailure', 'clearPendingIntent', 'clearPausePromise'],
               },
               {
