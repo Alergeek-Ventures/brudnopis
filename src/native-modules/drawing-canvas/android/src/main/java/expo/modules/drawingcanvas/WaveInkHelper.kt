@@ -20,6 +20,8 @@ class WaveInkHelper(
 ) : PenHelper {
     companion object {
         const val PRESSURE_SCALE = 4095f
+        /** inkd answers within a few ms, or after about 50 when it is just switching the panel. */
+        const val PAUSE_TIMEOUT_MS = 100L
         fun isAvailable(): Boolean = InkSession.isAvailable()
         /** Wave Ink style ids share the Onyx TouchHelper numbering used by styleStringToInt. */
         fun styleStringToInt(style: String): Int = when (style) {
@@ -79,8 +81,8 @@ class WaveInkHelper(
         }
     }
 
-    // Points without a pen-down are dropped: after a pause inkd may still send the tail of a
-    // stroke that finishCurrentPath() has already closed.
+    // Points without a pen-down are dropped: inkd may still send a few after its answer to the
+    // pause, when stopPen() has already closed the stroke.
     private fun extendPath(points: FloatArray, count: Int) {
         synchronized(penLock) {
             val path = current ?: return
@@ -125,12 +127,19 @@ class WaveInkHelper(
     }
 
     /**
-     * UI thread: stop taking pen input. A path with the pen still down ends with the points it
-     * has; inkd reports no pen-up for it.
+     * UI thread: stop taking pen input. inkd reports no pen-up for a path with the pen still down.
+     * From protocol revision 1 on it sends the points it has read and then the answer, so the path
+     * ends when the answer is here. An older inkd answers without them, and the path ends with the
+     * points that came before.
      */
-    private fun finishCurrentPath() {
-        synchronized(penLock) {
+    private fun stopPen() {
+        val penDown = synchronized(penLock) {
             accepting = false
+            current != null
+        }
+        session.setEnabled(false)
+        if (penDown) session.awaitAnswers(PAUSE_TIMEOUT_MS)
+        synchronized(penLock) {
             current?.let { finished.add(it) }
             current = null
         }
@@ -161,8 +170,12 @@ class WaveInkHelper(
     }
     override fun setRawDrawingEnabled(enabled: Boolean) {
         if (!opened) return
-        if (enabled) synchronized(penLock) { accepting = true } else finishCurrentPath()
-        session.setEnabled(enabled)
+        if (!enabled) {
+            stopPen()
+            return
+        }
+        synchronized(penLock) { accepting = true }
+        session.setEnabled(true)
     }
 
     /**
@@ -175,9 +188,9 @@ class WaveInkHelper(
 
     override fun close() {
         if (!opened) return
+        stopPen() // STOP alone would drop the points inkd has not sent yet
         session.close()
         opened = false
-        finishCurrentPath()
     }
 
     private fun currentStyle() = InkSession.Style(style, width, color, antialias = false)

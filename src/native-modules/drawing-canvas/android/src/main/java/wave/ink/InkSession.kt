@@ -10,6 +10,9 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Wave Ink client: low-latency pen drawing done by the system (inkd) with the app receiving the
@@ -42,9 +45,27 @@ class InkSession(private val hostView: View, private val listener: Listener) {
         fun isAvailable(): Boolean = java.io.File(SOCKET_PATH).exists()
     }
 
+    /** Counts the commands of one connection that the daemon has still to answer: one line each, in order. */
+    private class Unanswered {
+        private val lock = ReentrantLock()
+        private val changed = lock.newCondition()
+        private var count = 0
+        private var connected = true
+
+        fun commandSent() = lock.withLock { count++ }
+        fun answerCame() = lock.withLock { count--; changed.signalAll() }
+        fun connectionEnded() = lock.withLock { connected = false; changed.signalAll() }
+
+        fun awaitNone(timeoutMs: Long) = lock.withLock {
+            var left = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            while (count > 0 && connected && left > 0) left = changed.awaitNanos(left)
+        }
+    }
+
     private var socket: LocalSocket? = null
     private var out: OutputStream? = null
     private var reader: Thread? = null
+    private var unanswered = Unanswered()
     @Volatile private var running = false
     private val viewLoc = IntArray(2)
 
@@ -56,7 +77,8 @@ class InkSession(private val hostView: View, private val listener: Listener) {
         socket = s
         out = s.outputStream
         running = true
-        reader = Thread({ readLoop(DataInputStream(s.inputStream)) }, "wave-ink").also { it.isDaemon = true; it.start() }
+        val answers = Unanswered().also { unanswered = it }
+        reader = Thread({ readLoop(DataInputStream(s.inputStream), answers); answers.connectionEnded() }, "wave-ink").also { it.isDaemon = true; it.start() }
         // Revision 1: touches that start in an excluded area are not reported, and points come about
         // every 16 ms. A daemon that does not know it ignores the second number.
         send("HELLO 1 1")
@@ -77,6 +99,13 @@ class InkSession(private val hostView: View, private val listener: Listener) {
     fun setEnabled(enabled: Boolean) = send("ENABLE ${if (enabled) 1 else 0}")
 
     /**
+     * Waits until the daemon has answered every command sent so far, which also means that the
+     * listener has had all that the daemon sent before. Returns early when the connection is lost.
+     * Not for the listener: it runs on the thread that this waits for.
+     */
+    fun awaitAnswers(timeoutMs: Long) = unanswered.awaitNone(timeoutMs)
+
+    /**
      * Give the panel back to the system now instead of about a second after the last stroke, so that
      * a change made by the app is visible at once. The session goes on.
      */
@@ -94,10 +123,11 @@ class InkSession(private val hostView: View, private val listener: Listener) {
     }
 
     private fun send(line: String) {
-        try { out?.write((line + "\n").toByteArray()); out?.flush() } catch (e: Exception) { listener.onError("send failed: ${e.message}") }
+        val o = out ?: return
+        try { o.write((line + "\n").toByteArray()); o.flush(); unanswered.commandSent() } catch (e: Exception) { listener.onError("send failed: ${e.message}") }
     }
 
-    private fun readLoop(input: DataInputStream) {
+    private fun readLoop(input: DataInputStream, answers: Unanswered) {
         val textBuf = StringBuilder()
         try {
             while (running) {
@@ -128,6 +158,7 @@ class InkSession(private val hostView: View, private val listener: Listener) {
                         while (true) { val c = input.read(); if (c < 0 || c == '\n'.code) break; textBuf.append(c.toChar()) }
                         // "ERR unknown": an older daemon without YIELD. It gives the panel back later.
                         if (textBuf.startsWith("ERR") && textBuf.toString() != "ERR unknown") listener.onError(textBuf.toString())
+                        answers.answerCame()
                     }
                 }
             }
