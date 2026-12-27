@@ -121,7 +121,8 @@ class DrawingCanvasView(
     private var useWaveInk = false
 
     // The exclude rects prop usually arrives before the surface, and so before the pen backend.
-    private var excludeRects: List<Rect> = emptyList()
+    // Volatile: the Onyx SDK reads it for the log on its own thread.
+    @Volatile private var excludeRects: List<Rect> = emptyList()
 
     /** When the last stroke or erase was sent to JS (elapsedRealtime). */
     private var lastPenEventAt = 0L
@@ -509,6 +510,10 @@ class DrawingCanvasView(
     }
 
     private fun refreshAfterStroke() {
+        // The Onyx SDK may end a stroke that it never sent points of. JS drops it, so keeping it
+        // here would shift the indices that an erase reports.
+        if (currentStrokePoints.isEmpty()) return
+
         // Don't toggle raw drawing here — that causes a delay on the next
         // pen-down because the SDK needs to re-enter raw mode. Instead, stay
         // in raw drawing mode continuously. The SDK renders the live preview;

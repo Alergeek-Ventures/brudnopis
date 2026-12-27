@@ -72,6 +72,7 @@ class OnyxHelper(
         }
 
         override fun onEndRawErasing(b: Boolean, point: TouchPoint?) {
+            logReport("erase end", 0)
             // Restore pen rendering settings for the next drawing stroke.
             try {
                 touchHelper.setStrokeStyle(penStrokeStyle)
