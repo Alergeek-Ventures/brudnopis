@@ -133,12 +133,13 @@ class WaveInkHelper(
      * points that came before.
      */
     private fun stopPen() {
-        val penDown = synchronized(penLock) {
+        synchronized(penLock) {
+            if (!accepting) return // paused already; inkd may be busy giving the panel back
             accepting = false
-            current != null
         }
         session.setEnabled(false)
-        if (penDown) session.awaitAnswers(PAUSE_TIMEOUT_MS)
+        // Also with the pen up: a pen-down may be on its way, and the next command would end the pause.
+        session.awaitAnswers(PAUSE_TIMEOUT_MS)
         synchronized(penLock) {
             current?.let { finished.add(it) }
             current = null
