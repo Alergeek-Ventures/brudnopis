@@ -765,6 +765,55 @@ describe('note persistence lifecycle', () => {
     expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
   });
 
+  // The pen goes on writing while something takes the focus for a moment, as the notification
+  // shade does. Documents which strokes are lost and why; the pen itself notices nothing.
+  it('loses the strokes begun between the pause and the end of the save after it on Wave', async () => {
+    drawingCanvas.penBackend = 'wave';
+    const { actor, strokesRef } = await startNote('saf://one');
+    let penOn = true;
+    let writing = false;
+    const endStroke = () => {
+      if (writing) stroke(actor);
+      writing = false;
+    };
+    // As the native side does: the stroke in progress ends with the pause and is still sent.
+    canvas.pauseDrawing.mockImplementation(async () => {
+      penOn = false;
+      queueMicrotask(endStroke);
+      return false;
+    });
+    canvas.resumeDrawing.mockImplementation(async () => {
+      penOn = true;
+    });
+    storage.saveDocument.mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 150)),
+    );
+    vi.useFakeTimers();
+
+    const lost: number[] = [];
+    for (let ms = 0; ms < 3000; ms += 100) {
+      if (ms === 500) actor.send({ type: 'APP_BACKGROUND' });
+      if (ms === 1200) actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      endStroke();
+      if (penOn) writing = true;
+      else lost.push(ms);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    endStroke();
+    await vi.advanceTimersByTimeAsync(1500);
+
+    // 500-1100: the app was away. 1200 and 1300: it was back, but still saving.
+    expect(lost).toEqual([500, 600, 700, 800, 900, 1000, 1100, 1200, 1300]);
+    const kept = 1 + 30 - lost.length; // one was in the note before
+    expect(strokesRef.current).toHaveLength(kept);
+    expect(storage.saveDocument).toHaveBeenLastCalledWith(
+      'saf://one',
+      `<svg strokes="${kept}"></svg>`,
+    );
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
   describe('"Saving…" on Wave', () => {
     /** Every change of the overlay from here on, first as it is now. */
     const watchOverlay = (actor: Awaited<ReturnType<typeof startNote>>['actor']) => {
