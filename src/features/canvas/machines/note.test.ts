@@ -43,6 +43,7 @@ vi.mock('react-native', () => ({
 }));
 
 const { noteMachine } = await import('./note');
+const { showsSaving } = await import('../utilities/shows-saving');
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -762,6 +763,50 @@ describe('note persistence lifecycle', () => {
     await flush();
     expect(canvas.loadStrokes).toHaveBeenCalledTimes(1);
     expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
+  describe('"Saving…" on Wave', () => {
+    /** Every change of the overlay from here on, first as it is now. */
+    const watchOverlay = (actor: Awaited<ReturnType<typeof startNote>>['actor']) => {
+      let visible = showsSaving(actor.getSnapshot(), false);
+      const changes = [visible];
+      actor.subscribe((snapshot) => {
+        const next = showsSaving(snapshot, visible);
+        if (next !== visible) changes.push(next);
+        visible = next;
+      });
+      return changes;
+    };
+
+    it('stays when the note is closed while it is being saved', async () => {
+      drawingCanvas.penBackend = 'wave';
+      const write = deferred<void>();
+      storage.saveDocument.mockReturnValueOnce(write.promise);
+      const { actor } = await startNote('saf://one');
+      vi.useFakeTimers();
+      stroke(actor);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(actor.getSnapshot().value).toEqual({ saving: 'writing' });
+
+      const changes = watchOverlay(actor);
+      actor.send({ type: 'CLOSE_NOTE' });
+      write.resolve();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(actor.getSnapshot().value).toBe('idle');
+      expect(changes).toEqual([false, true, false]);
+    });
+
+    it('does not appear when there is nothing to save', async () => {
+      drawingCanvas.penBackend = 'wave';
+      canvas.pauseDrawing.mockResolvedValue(true);
+      const { actor } = await startNote('saf://one');
+      const changes = watchOverlay(actor);
+      actor.send({ type: 'CLOSE_NOTE' });
+      await flush();
+      await flush();
+      expect(actor.getSnapshot().value).toBe('idle');
+      expect(changes).toEqual([false]);
+    });
   });
 
   it('does not create a document for blank clean background', async () => {

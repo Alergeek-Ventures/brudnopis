@@ -21,6 +21,7 @@ import { withUniwind } from 'uniwind';
 
 import { noteMachineAtom } from '@/features/canvas/atoms/note-machine';
 import { DEFAULT_PEN_SETTINGS, penSettingsAtom } from '@/features/canvas/atoms/pen-settings';
+import { isNoteClosing, showsSaving } from '@/features/canvas/utilities/shows-saving';
 import { toolbarExcludeRects } from '@/features/canvas/utilities/toolbar-exclude-rects';
 import type { Stroke, StrokeStyle } from '@/features/svg/types';
 
@@ -60,23 +61,10 @@ function CanvasContent({
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
   const [snapshot, send] = useAtom(noteMachineAtom);
 
-  // Show "Saving…" overlay once the note is closing. Derived directly from
-  // the machine state — no child actor indirection needed.
-  const isSavingRequested = snapshot.matches('saving') && snapshot.context.pendingIntent !== null;
-  const isClosing =
-    isSavingRequested ||
-    snapshot.matches('reset') ||
-    snapshot.matches('stopping') ||
-    snapshot.matches('navigating');
-
-  // On Wave the list follows at once, so only a wait is worth a message: strokes that may still
-  // arrive, the write itself, or the reset for a new note. Shown for a moment, it would end up on
-  // the panel together with the list.
-  const showsSaving =
-    isClosing &&
-    (penBackend !== 'wave' ||
-      snapshot.matches('reset') ||
-      (snapshot.matches('saving') && !snapshot.matches({ saving: 'pausing' })));
+  const isClosing = isNoteClosing(snapshot);
+  const [wasSavingShown, setWasSavingShown] = useState(false);
+  const isSavingShown = showsSaving(snapshot, wasSavingShown);
+  if (isSavingShown !== wasSavingShown) setWasSavingShown(isSavingShown);
 
   // Pen settings — the toolbar owns writes; canvas derives native props.
   const persisted = useAtomValue(penSettingsAtom);
@@ -222,7 +210,7 @@ function CanvasContent({
         onStrokeEnd={handleStrokeEnd}
         onEraseEnd={handleEraseEnd}
       />
-      {showsSaving ? (
+      {isSavingShown ? (
         <View className="absolute inset-0 items-center justify-center bg-white/80">
           <ActivityIndicator size="large" color="#333" />
           <Text className="mt-3 text-base text-gray-600">Saving…</Text>
