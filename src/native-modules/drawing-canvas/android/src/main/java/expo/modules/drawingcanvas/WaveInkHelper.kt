@@ -188,9 +188,12 @@ class WaveInkHelper(
 
     override fun close() {
         if (!opened) return
-        stopPen() // STOP alone would drop the points inkd has not sent yet
-        session.close()
-        opened = false
+        try {
+            stopPen() // STOP alone would drop the points inkd has not sent yet
+        } finally {
+            session.close() // or inkd keeps the pen for this session
+            opened = false
+        }
     }
 
     private fun currentStyle() = InkSession.Style(style, width, color, antialias = false)
