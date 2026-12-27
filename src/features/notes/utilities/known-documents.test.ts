@@ -24,7 +24,7 @@ mockVirtual(
   () => import('../../storage/utilities/storage'),
 );
 
-const { knownDocumentsQuery, rememberSavedDocument, withSavedDocument } =
+const { forgetDocuments, knownDocumentsQuery, rememberSavedDocument, withSavedDocument } =
   await import('./known-documents');
 
 const FOLDER = 'content://docs/tree/primary%3ANotes';
@@ -163,6 +163,25 @@ describe('note list on Wave', () => {
     await settle();
     expect(shown(client)).toEqual(['', '']);
     vi.mocked(console.error).mockRestore();
+  });
+
+  it('starts afresh when the folder is chosen again after it could not be listed', async () => {
+    const options = { queryKey, queryFn: knownDocumentsQuery(FOLDER), retry: false };
+    client.setQueryData(queryKey, []);
+    files.readDirectoryAsync.mockRejectedValueOnce(new Error('no permission'));
+    const leave = new QueryObserver<DocumentInfo[]>(client, options).subscribe(() => {});
+    await settle();
+    leave();
+    expect(client.getQueryState(queryKey)?.status).toBe('error');
+
+    forgetDocuments(client);
+
+    // What useQuery returns in the first render of the list. An error there leads to the picker.
+    const firstRender = new QueryObserver<DocumentInfo[]>(client, options).getOptimisticResult({
+      ...client.defaultQueryOptions(options),
+      _optimisticResults: 'optimistic',
+    });
+    expect(firstRender.status).toBe('pending');
   });
 
   it('puts a saved note in its place, whichever way its URI is spelled', () => {

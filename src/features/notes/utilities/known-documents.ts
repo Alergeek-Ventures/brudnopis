@@ -136,3 +136,12 @@ export function rememberSavedDocument(
     console.warn('[notes:list] saved note not shown before the next read:', err);
   }
 }
+
+/**
+ * For a folder that could not be listed. A query with data stays in the error state while it is
+ * fetched again, so the list would send the user back to the picker as soon as they chose the
+ * folder again.
+ */
+export function forgetDocuments(client: QueryClient): void {
+  client.removeQueries({ queryKey: ['documents'] });
+}

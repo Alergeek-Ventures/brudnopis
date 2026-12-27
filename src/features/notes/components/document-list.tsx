@@ -1,6 +1,6 @@
 import { LegendList } from '@legendapp/list/react-native';
 import { MaterialIcons } from '@react-native-vector-icons/material-icons';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { penBackend } from 'drawing-canvas';
 import { Redirect, router, useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -16,7 +16,7 @@ import {
 import { purgeExpiredTrash, trashDocument } from '@/features/storage/utilities/trash';
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '@/types/canvas';
 
-import { knownDocumentsQuery } from '../utilities/known-documents';
+import { forgetDocuments, knownDocumentsQuery } from '../utilities/known-documents';
 import { NoteThumbnail } from './note-thumbnail';
 
 const isWave = penBackend === 'wave';
@@ -146,9 +146,11 @@ function NoteCard({
  * run during render. The redirect itself is handled declaratively via <Redirect>.
  */
 function RedirectAfterClear() {
+  const queryClient = useQueryClient();
   useEffect(() => {
     clearSavedFolderUri();
-  }, []);
+    if (isWave) forgetDocuments(queryClient);
+  }, [queryClient]);
   return <Redirect href="/folder-picker" />;
 }
 
