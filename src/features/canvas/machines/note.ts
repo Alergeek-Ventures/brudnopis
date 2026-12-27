@@ -917,6 +917,13 @@ export const noteMachine = setup({
                 actions: ['clearIntentPause', 'clearPausePromise'],
               },
               {
+                // Timers stand still in the background, so do not settle. The stroke that the
+                // pause cut may come after this: `backgrounded` and `writing` both save it.
+                guard: and(['isWave', 'isCurrentlyBackgrounded']),
+                target: 'deciding',
+                actions: ['clearIntentPause', 'clearPausePromise'],
+              },
+              {
                 // Nothing to save and nothing left to arrive: close at once.
                 // A pause started for the background may be long over.
                 guard: and([
@@ -947,6 +954,11 @@ export const noteMachine = setup({
             // delay on the way back to drawing. Background-only settling
             // still gives late stroke events a full debounce window.
             APP_FOREGROUND: { target: 'deciding', actions: 'markForeground' },
+            APP_BACKGROUND: {
+              guard: 'isWave',
+              target: 'pausing',
+              actions: ['markBackgroundAndNeedPause', 'startPause'],
+            },
             STROKE_END: {
               target: 'settling',
               reenter: true,

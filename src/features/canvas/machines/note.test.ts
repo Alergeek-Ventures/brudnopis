@@ -767,7 +767,7 @@ describe('note persistence lifecycle', () => {
 
   // The pen goes on writing while something takes the focus for a moment, as the notification
   // shade does. Documents which strokes are lost and why; the pen itself notices nothing.
-  it('loses the strokes begun between the pause and the end of the save after it on Wave', async () => {
+  it('loses only the strokes begun while the app is away on Wave', async () => {
     drawingCanvas.penBackend = 'wave';
     const { actor, strokesRef } = await startNote('saf://one');
     let penOn = true;
@@ -803,8 +803,8 @@ describe('note persistence lifecycle', () => {
     endStroke();
     await vi.advanceTimersByTimeAsync(1500);
 
-    // 500-1100: the app was away. 1200 and 1300: it was back, but still saving.
-    expect(lost).toEqual([500, 600, 700, 800, 900, 1000, 1100, 1200, 1300]);
+    // The save starts with the pause, so it is over when the app is back at 1200.
+    expect(lost).toEqual([500, 600, 700, 800, 900, 1000, 1100]);
     const kept = 1 + 30 - lost.length; // one was in the note before
     expect(strokesRef.current).toHaveLength(kept);
     expect(storage.saveDocument).toHaveBeenLastCalledWith(
@@ -812,6 +812,72 @@ describe('note persistence lifecycle', () => {
       `<svg strokes="${kept}"></svg>`,
     );
     expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
+  // In the background React Native runs no timers, so nothing here may wait for one. The stroke
+  // that the pause cuts reaches JS on its own, after the result of the pause.
+  describe('leaving the app during a stroke, with timers standing still', () => {
+    const leave = async (actor: Awaited<ReturnType<typeof startNote>>['actor']) => {
+      canvas.pauseDrawing.mockImplementationOnce(async () => {
+        setImmediate(() => stroke(actor));
+        return false;
+      });
+      actor.send({ type: 'APP_BACKGROUND' });
+      actor.send({ type: 'APP_BACKGROUND' }); // 'change' and 'blur' both report it
+      await flush();
+      await new Promise<void>((resolve) => setImmediate(() => resolve()));
+      await flush();
+      await flush();
+    };
+    const savedStrokes = () => storage.saveDocument.mock.lastCall?.[1];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    it.each([
+      { before: 'nothing unsaved', drawn: 0 },
+      { before: 'a stroke not saved yet', drawn: 1 },
+    ])('saves the cut stroke at once on Wave: $before', async ({ drawn }) => {
+      drawingCanvas.penBackend = 'wave';
+      const { actor } = await startNote('saf://one');
+      for (let index = 0; index < drawn; index += 1) stroke(actor);
+      await leave(actor);
+      expect(savedStrokes()).toBe(`<svg strokes="${1 + drawn + 1}"></svg>`);
+      expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+    });
+
+    it('creates the file of a new note on Wave', async () => {
+      drawingCanvas.penBackend = 'wave';
+      const { actor } = await startNote();
+      await leave(actor);
+      expect(storage.createDocument).toHaveBeenCalledTimes(1);
+      expect(savedStrokes()).toBe('<svg strokes="1"></svg>');
+    });
+
+    it('does not wait for a close that was still waiting for late strokes on Wave', async () => {
+      drawingCanvas.penBackend = 'wave';
+      const { actor } = await startNote('saf://one');
+      stroke(actor);
+      actor.send({ type: 'CLOSE_NOTE' });
+      await flush();
+      expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+      await leave(actor);
+      expect(savedStrokes()).toBe('<svg strokes="3"></svg>');
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      await flush();
+      expect(actor.getSnapshot().value).toBe('idle');
+    });
+
+    it('still saves only after the return on Onyx', async () => {
+      const { actor } = await startNote('saf://one');
+      await leave(actor);
+      expect(storage.saveDocument).not.toHaveBeenCalled();
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      expect(savedStrokes()).toBe('<svg strokes="2"></svg>');
+    });
   });
 
   describe('"Saving…" on Wave', () => {
