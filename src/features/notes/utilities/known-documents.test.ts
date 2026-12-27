@@ -24,9 +24,8 @@ mockVirtual(
   () => import('../../storage/utilities/storage'),
 );
 
-const { knownDocumentsQuery, rememberSavedDocument, withSavedDocument } = await import(
-  './known-documents'
-);
+const { knownDocumentsQuery, rememberSavedDocument, withSavedDocument } =
+  await import('./known-documents');
 
 const FOLDER = 'content://docs/tree/primary%3ANotes';
 const OLD = '2026-01-01T10-00-00.svg';
@@ -114,14 +113,56 @@ describe('note list on Wave', () => {
     expect(reads).toHaveLength(2);
   });
 
-  it('drops a note that is gone and shows one that cannot be read as read', async () => {
+  it('drops a note that is gone', async () => {
     client.setQueryData(queryKey, withSavedDocument([], { uri: uriOf(NEW), svgContent: 'new' }));
     files.readDirectoryAsync.mockResolvedValue([uriOf(OLD)]);
-    files.readAsStringAsync.mockRejectedValue(new Error('unreadable'));
-    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
     openList(client);
     await settle();
-    expect(shown(client)).toEqual([undefined]);
+    expect(shown(client)).toEqual(['not read']);
+  });
+
+  it('reads the notes it does not know first, and then goes on where it was stopped', async () => {
+    // Names of its own: the reading order is remembered for as long as the app runs.
+    const [OLDEST, MIDDLE, NEWEST] = ['01', '02', '03'].map((day) => `2025-12-${day}T10-00-00.svg`);
+    files.readDirectoryAsync.mockResolvedValue([uriOf(OLDEST), uriOf(MIDDLE), uriOf(NEWEST)]);
+    const visit = async (finished: number) => {
+      const from = reads.length;
+      const leave = openList(client);
+      await settle();
+      for (let index = from; index < from + finished; index += 1) {
+        reads[index].finish('content');
+        await settle();
+      }
+      leave();
+      const visited = reads.slice(from).map((read) => read.uri);
+      // The read that was going on when the list was left: its result is not used.
+      reads.at(-1)?.finish('too late');
+      await settle();
+      return visited;
+    };
+
+    expect(await visit(1)).toEqual([uriOf(NEWEST), uriOf(MIDDLE)]);
+    expect(await visit(1)).toEqual([uriOf(MIDDLE), uriOf(OLDEST)]);
+    expect(await visit(1)).toEqual([uriOf(OLDEST), uriOf(NEWEST)]);
+    // All are known now, and short visits still get to every one of them.
+    expect(await visit(1)).toEqual([uriOf(NEWEST), uriOf(MIDDLE)]);
+    expect(await visit(1)).toEqual([uriOf(MIDDLE), uriOf(OLDEST)]);
+  });
+
+  it('keeps what it knows of a note that cannot be read, and shows an emptied one as empty', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    client.setQueryData(queryKey, withSavedDocument([], { uri: uriOf(NEW), svgContent: 'new' }));
+    files.readAsStringAsync.mockRejectedValue(new Error('unreadable'));
+    const leave = openList(client);
+    await settle();
+    expect(shown(client)).toEqual(['new', 'not read']);
+    leave();
+
+    files.readAsStringAsync.mockResolvedValue('');
+    openList(client);
+    await settle();
+    expect(shown(client)).toEqual(['', '']);
+    vi.mocked(console.error).mockRestore();
   });
 
   it('puts a saved note in its place, whichever way its URI is spelled', () => {

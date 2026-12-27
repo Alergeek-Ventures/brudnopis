@@ -16,13 +16,31 @@ import { extractFilename, loadDocument } from '@/features/storage/utilities/stor
 
 type ReadStep =
   | { type: 'listed'; files: { uri: string; filename: string }[] }
-  | { type: 'read'; filename: string; svgContent: string | undefined };
+  | { type: 'read'; filename: string; svgContent: string };
 
 const byNewestFirst = (a: { filename: string }, b: { filename: string }) =>
   b.filename.localeCompare(a.filename);
 
-/** The names first, then one note at a time, so that opening a note never waits for all of them. */
-async function* readFolder(folderUri: string, signal: AbortSignal): AsyncGenerator<ReadStep> {
+/**
+ * When each note was last read, by URI. Leaving the list stops the reading, so the next visit has to
+ * go on from there. Not part of the list: it would make every read look like a change.
+ */
+const lastReadAt = new Map<string, number>();
+
+/** Notes not read yet, then the one whose last read is the longest ago. */
+const byReadingOrder = (a: DocumentInfo, b: DocumentInfo) =>
+  Number(b.contentPending ?? false) - Number(a.contentPending ?? false) ||
+  (lastReadAt.get(a.uri) ?? 0) - (lastReadAt.get(b.uri) ?? 0);
+
+/**
+ * The names first, then one note at a time, so that opening a note never waits for all of them.
+ * `getKnown` returns the list with the steps applied so far.
+ */
+async function* readFolder(
+  folderUri: string,
+  signal: AbortSignal,
+  getKnown: () => DocumentInfo[],
+): AsyncGenerator<ReadStep> {
   const startedAt = performance.now();
   const uris = await StorageAccessFramework.readDirectoryAsync(folderUri);
   const files = uris
@@ -33,15 +51,20 @@ async function* readFolder(folderUri: string, signal: AbortSignal): AsyncGenerat
   const listed = Math.round(performance.now() - startedAt);
 
   let chars = 0;
-  for (const { uri, filename } of files) {
+  for (const { uri, filename } of [...getKnown()].sort(byReadingOrder)) {
     if (signal.aborted) return;
-    let svgContent: string | undefined;
+    let svgContent: string;
     try {
       svgContent = await loadDocument(uri);
     } catch (err) {
+      // Says nothing about the content (an empty file is read as ''), so what is known stays.
       console.error('Failed to read document:', uri, err);
+      if (!signal.aborted) lastReadAt.set(uri, performance.now());
+      continue;
     }
-    chars += svgContent?.length ?? 0;
+    if (signal.aborted) return;
+    lastReadAt.set(uri, performance.now());
+    chars += svgContent.length;
     yield { type: 'read', filename, svgContent };
   }
   const read = Math.round(performance.now() - startedAt);
@@ -69,7 +92,8 @@ function applyStep(known: DocumentInfo[], step: ReadStep): DocumentInfo[] {
 /** Query function for the list. The query has data from the moment the names are known. */
 export const knownDocumentsQuery = (folderUri: string) =>
   streamedQuery<ReadStep, DocumentInfo[]>({
-    streamFn: ({ signal }) => readFolder(folderUri, signal),
+    streamFn: ({ signal, client, queryKey }) =>
+      readFolder(folderUri, signal, () => client.getQueryData<DocumentInfo[]>(queryKey) ?? []),
     reducer: applyStep,
     initialValue: [],
     refetchMode: 'append', // onto what is known, instead of starting from an empty list
