@@ -206,12 +206,14 @@ const einkRefresh = fromPromise(async () => {
 const restoreCanvas = fromPromise(
   async ({
     input,
+    signal,
   }: {
     input: {
       canvasRef: MutableRefObject<DrawingCanvasRef | null>;
       strokes: Stroke[];
       surfaceRecreated: boolean;
     };
+    signal: AbortSignal;
   }) => {
     const canvas = input.canvasRef.current;
     if (!canvas) throw new Error('Canvas ref null during restore');
@@ -232,12 +234,15 @@ const restoreCanvas = fromPromise(
         ...(s.style && { style: s.style }),
       }));
       await canvas.loadStrokes(nativeStrokes);
+      // Replaced meanwhile: the pen now belongs to what came after.
+      if (signal.aborted) return;
       await canvas.startDrawing();
     } else {
       // Surface survived (e.g. notification shade) — the bitmap is intact.
       // Toggle raw drawing off/on to restore the Onyx SDK input pipeline.
       // Same mechanism as toolbar expand/collapse, which is known to work.
       await canvas.pauseDrawing();
+      if (signal.aborted) return;
       await canvas.resumeDrawing();
     }
   },
@@ -433,7 +438,10 @@ export const noteMachine = setup({
     clearPausePromise: assign({ pausePromise: () => null }),
     saveFailure: ({ context, event }) => {
       console.error('[note:persistence] save failed; retaining allocated URI', event);
-      if (!context.currentBackgrounded && context.pendingIntent !== null) {
+      // After a trip to the background the next state restores the pen, and a new surface must
+      // be redrawn before that.
+      const isRestored = context.foregroundRestoreNeeded || context.surfaceRecreated;
+      if (!context.currentBackgrounded && !isRestored && context.pendingIntent !== null) {
         context.canvasRef.current?.resumeDrawing();
       }
     },
@@ -941,8 +949,6 @@ export const noteMachine = setup({
         settling: {
           after: { [SAVE_DEBOUNCE_MS]: 'deciding' },
           on: {
-            // Coming back must not wait on the way to drawing.
-            APP_FOREGROUND: { target: 'deciding', actions: 'markForeground' },
             APP_BACKGROUND: {
               target: 'pausing',
               actions: ['markBackgroundAndNeedPause', 'startPause'],

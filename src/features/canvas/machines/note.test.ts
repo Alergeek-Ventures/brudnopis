@@ -1467,6 +1467,75 @@ describe('note persistence lifecycle', () => {
     },
   );
 
+  it.each(BACKENDS)(
+    'leaves the pen off when a restore that was replaced ends in the background on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const replaced = deferred<void>();
+      const { actor } = await startNote('saf://existing');
+      vi.useFakeTimers();
+      actor.send({ type: 'APP_BACKGROUND' });
+      await vi.advanceTimersByTimeAsync(1000);
+      canvas.loadStrokes.mockReturnValueOnce(replaced.promise);
+      actor.send({ type: 'CANVAS_READY' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      stroke(actor); // starts the restore over
+      await flush();
+      actor.send({ type: 'APP_BACKGROUND' });
+      await flush();
+      canvas.startDrawing.mockClear();
+      replaced.resolve();
+      await flush();
+      expect(canvas.startDrawing).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(BACKENDS)(
+    'still waits for late strokes when the return is reported again during a close on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const navigate = vi.fn();
+      const { actor } = await startNote('saf://existing', navigate);
+      vi.useFakeTimers();
+      actor.send({ type: 'CLOSE_NOTE' });
+      await flush();
+      actor.send({ type: 'APP_FOREGROUND' }); // 'focus' after 'active'
+      await flush();
+      stroke(actor);
+      await vi.advanceTimersByTimeAsync(3000);
+      await flush();
+      expect(storage.saveDocument).toHaveBeenLastCalledWith(
+        'saf://existing',
+        '<svg strokes="2"></svg>',
+      );
+      expect(navigate).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(BACKENDS)(
+    'restarts the pen once, after the redraw, when a save for a close fails on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const failedWrite = deferred<void>();
+      storage.saveDocument.mockReturnValueOnce(failedWrite.promise);
+      const { actor } = await startNote('saf://existing');
+      vi.useFakeTimers();
+      stroke(actor);
+      actor.send({ type: 'CLOSE_NOTE' });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(actor.getSnapshot().value).toEqual({ saving: 'writing' });
+      actor.send({ type: 'APP_BACKGROUND' });
+      actor.send({ type: 'CANVAS_READY' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      canvas.startDrawing.mockClear();
+      failedWrite.reject(new Error('disk'));
+      await flush();
+      expect(canvas.resumeDrawing).not.toHaveBeenCalled();
+      expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('keeps reset restore failures in retry flow until CANVAS_READY succeeds', async () => {
     canvas.resumeDrawing.mockRejectedValueOnce(new Error('restore'));
     const { actor } = await startNote('saf://existing');
