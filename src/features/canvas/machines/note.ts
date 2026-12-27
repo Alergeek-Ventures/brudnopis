@@ -223,17 +223,15 @@ const restoreCanvas = fromPromise(
     if (input.surfaceRecreated) {
       // Surface was destroyed and recreated — the bitmap is gone.
       // Full redraw from strokesRef, then open raw drawing from scratch.
-      // On Wave also with no strokes: a restore that this one replaces may
-      // have drawn a stroke that was erased since.
-      if (input.strokes.length > 0 || penBackend === 'wave') {
-        const nativeStrokes: NativeStrokeData[] = input.strokes.map((s) => ({
-          points: encodePoints(s.points),
-          color: s.color,
-          width: s.width,
-          ...(s.style && { style: s.style }),
-        }));
-        await canvas.loadStrokes(nativeStrokes);
-      }
+      // Also with no strokes: a restore that this one replaces may have drawn
+      // a stroke that was erased since.
+      const nativeStrokes: NativeStrokeData[] = input.strokes.map((s) => ({
+        points: encodePoints(s.points),
+        color: s.color,
+        width: s.width,
+        ...(s.style && { style: s.style }),
+      }));
+      await canvas.loadStrokes(nativeStrokes);
       await canvas.startDrawing();
     } else {
       // Surface survived (e.g. notification shade) — the bitmap is intact.
@@ -725,12 +723,10 @@ export const noteMachine = setup({
           },
           on: {
             STROKE_END: {
-              guard: 'isWave',
               target: '#note.saving.deciding',
               actions: 'recordStroke',
             },
             ERASE_END: {
-              guard: 'isWave',
               target: '#note.saving.deciding',
               actions: 'recordErase',
             },
@@ -779,7 +775,7 @@ export const noteMachine = setup({
             onDone: [
               {
                 // Nothing saves in `backgrounded`, and a late stroke may be new.
-                guard: and(['isWave', 'isCurrentlyBackgrounded', 'hasUnsavedChanges']),
+                guard: and(['isCurrentlyBackgrounded', 'hasUnsavedChanges']),
                 target: '#note.saving.pausing',
               },
               {
@@ -793,7 +789,7 @@ export const noteMachine = setup({
             onError: [
               {
                 // Nothing saves in `backgrounded`, and a late stroke may be new.
-                guard: and(['isWave', 'isCurrentlyBackgrounded', 'hasUnsavedChanges']),
+                guard: and(['isCurrentlyBackgrounded', 'hasUnsavedChanges']),
                 target: '#note.saving.pausing',
               },
               {
@@ -811,13 +807,11 @@ export const noteMachine = setup({
             // Cut off by the pause and late. The redraw may have started
             // without it, so start over.
             STROKE_END: {
-              guard: 'isWave',
               target: 'resumingFresh',
               reenter: true,
               actions: 'recordStroke',
             },
             ERASE_END: {
-              guard: 'isWave',
               target: 'resumingFresh',
               reenter: true,
               actions: 'recordErase',
@@ -846,7 +840,7 @@ export const noteMachine = setup({
             onDone: [
               {
                 // Nothing saves in `backgrounded`, and a late stroke may be new.
-                guard: and(['isWave', 'isCurrentlyBackgrounded', 'hasUnsavedChanges']),
+                guard: and(['isCurrentlyBackgrounded', 'hasUnsavedChanges']),
                 target: '#note.saving.pausing',
               },
               {
@@ -860,7 +854,7 @@ export const noteMachine = setup({
             onError: [
               {
                 // Nothing saves in `backgrounded`, and a late stroke may be new.
-                guard: and(['isWave', 'isCurrentlyBackgrounded', 'hasUnsavedChanges']),
+                guard: and(['isCurrentlyBackgrounded', 'hasUnsavedChanges']),
                 target: '#note.saving.pausing',
               },
               {
@@ -875,8 +869,8 @@ export const noteMachine = setup({
           on: {
             APP_BACKGROUND: { actions: 'markBackground' },
             APP_FOREGROUND: { actions: 'markForeground' },
-            STROKE_END: { guard: 'isWave', actions: 'recordStroke' },
-            ERASE_END: { guard: 'isWave', actions: 'recordErase' },
+            STROKE_END: { actions: 'recordStroke' },
+            ERASE_END: { actions: 'recordErase' },
             // Surface was destroyed during resume — the paused OnyxHelper
             // is stale. Transition to resumingFresh (restarts the invoke
             // with startDrawing path).
@@ -1156,7 +1150,6 @@ export const noteMachine = setup({
           on: {
             // No longer an empty note: save it and come back as any other note does.
             STROKE_END: {
-              guard: 'isWave',
               target: '#note.saving.deciding',
               actions: 'recordStroke',
             },
