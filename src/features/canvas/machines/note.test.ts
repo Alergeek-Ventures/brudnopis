@@ -659,35 +659,36 @@ describe('note persistence lifecycle', () => {
     expect(navigate).toHaveBeenCalledTimes(1);
   });
 
-  it('defers background persistence until pause and quiet settling complete', async () => {
-    const pause = deferred<boolean>();
-    canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
-    const { actor } = await startNote();
-    vi.useFakeTimers();
-    stroke(actor);
-    actor.send({ type: 'APP_BACKGROUND' });
-    await flush();
+  it.each(BACKENDS)(
+    'saves once the pause is done, and again for a late stroke, on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const pause = deferred<boolean>();
+      canvas.pauseDrawing.mockReturnValueOnce(pause.promise);
+      const { actor } = await startNote();
+      vi.useFakeTimers();
+      stroke(actor);
+      actor.send({ type: 'APP_BACKGROUND' });
+      await flush();
 
-    expect(actor.getSnapshot().value).toEqual({ saving: 'pausing' });
-    expect(storage.createDocument).not.toHaveBeenCalled();
-    expect(storage.saveDocument).not.toHaveBeenCalled();
+      expect(actor.getSnapshot().value).toEqual({ saving: 'pausing' });
+      expect(storage.createDocument).not.toHaveBeenCalled();
+      expect(storage.saveDocument).not.toHaveBeenCalled();
 
-    pause.resolve(false);
-    await flush();
-    vi.advanceTimersByTime(999);
-    await flush();
-    expect(storage.createDocument).not.toHaveBeenCalled();
-    expect(storage.saveDocument).not.toHaveBeenCalled();
+      pause.resolve(false);
+      await flush();
+      expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+      expect(storage.saveDocument.mock.calls[0][1]).toContain('strokes="1"');
 
-    stroke(actor);
-    vi.advanceTimersByTime(1000);
-    await flush();
-    expect(storage.createDocument).toHaveBeenCalledTimes(1);
-    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
-    expect(storage.saveDocument.mock.calls[0][1]).toContain('strokes="2"');
-    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
-    vi.useRealTimers();
-  });
+      stroke(actor);
+      await flush();
+      expect(storage.createDocument).toHaveBeenCalledTimes(1);
+      expect(storage.saveDocument).toHaveBeenCalledTimes(2);
+      expect(storage.saveDocument.mock.calls[1][1]).toContain('strokes="2"');
+      expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+      vi.useRealTimers();
+    },
+  );
 
   it('starts pause immediately during an unresolved autosave and awaits that pause once', async () => {
     const write = deferred<void>();
@@ -794,8 +795,8 @@ describe('note persistence lifecycle', () => {
 
   // The pen goes on writing while something takes the focus for a moment, as the notification
   // shade does. Documents which strokes are lost and why; the pen itself notices nothing.
-  it('loses only the strokes begun while the app is away on Wave', async () => {
-    drawingCanvas.penBackend = 'wave';
+  it.each(BACKENDS)('loses only the strokes begun while the app is away on %s', async (backend) => {
+    drawingCanvas.penBackend = backend;
     const { actor, strokesRef } = await startNote('saf://one');
     let penOn = true;
     let writing = false;
@@ -862,11 +863,13 @@ describe('note persistence lifecycle', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     });
 
-    it.each([
-      { before: 'nothing unsaved', drawn: 0 },
-      { before: 'a stroke not saved yet', drawn: 1 },
-    ])('saves the cut stroke at once on Wave: $before', async ({ drawn }) => {
-      drawingCanvas.penBackend = 'wave';
+    it.each(
+      BACKENDS.flatMap((backend) => [
+        { backend, before: 'nothing unsaved', drawn: 0 },
+        { backend, before: 'a stroke not saved yet', drawn: 1 },
+      ]),
+    )('saves the cut stroke at once on $backend: $before', async ({ backend, drawn }) => {
+      drawingCanvas.penBackend = backend;
       const { actor } = await startNote('saf://one');
       for (let index = 0; index < drawn; index += 1) stroke(actor);
       await leave(actor);
@@ -874,37 +877,31 @@ describe('note persistence lifecycle', () => {
       expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
     });
 
-    it('creates the file of a new note on Wave', async () => {
-      drawingCanvas.penBackend = 'wave';
+    it.each(BACKENDS)('creates the file of a new note on %s', async (backend) => {
+      drawingCanvas.penBackend = backend;
       const { actor } = await startNote();
       await leave(actor);
       expect(storage.createDocument).toHaveBeenCalledTimes(1);
       expect(savedStrokes()).toBe('<svg strokes="1"></svg>');
     });
 
-    it('does not wait for a close that was still waiting for late strokes on Wave', async () => {
-      drawingCanvas.penBackend = 'wave';
-      const { actor } = await startNote('saf://one');
-      stroke(actor);
-      actor.send({ type: 'CLOSE_NOTE' });
-      await flush();
-      expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
-      await leave(actor);
-      expect(savedStrokes()).toBe('<svg strokes="3"></svg>');
-      actor.send({ type: 'APP_FOREGROUND' });
-      await flush();
-      await flush();
-      expect(actor.getSnapshot().value).toBe('idle');
-    });
-
-    it('still saves only after the return on Onyx', async () => {
-      const { actor } = await startNote('saf://one');
-      await leave(actor);
-      expect(storage.saveDocument).not.toHaveBeenCalled();
-      actor.send({ type: 'APP_FOREGROUND' });
-      await flush();
-      expect(savedStrokes()).toBe('<svg strokes="2"></svg>');
-    });
+    it.each(BACKENDS)(
+      'does not wait for a close that was still waiting for late strokes on %s',
+      async (backend) => {
+        drawingCanvas.penBackend = backend;
+        const { actor } = await startNote('saf://one');
+        stroke(actor);
+        actor.send({ type: 'CLOSE_NOTE' });
+        await flush();
+        expect(actor.getSnapshot().value).toEqual({ saving: 'settling' });
+        await leave(actor);
+        expect(savedStrokes()).toBe('<svg strokes="3"></svg>');
+        actor.send({ type: 'APP_FOREGROUND' });
+        await flush();
+        await flush();
+        expect(actor.getSnapshot().value).toBe('idle');
+      },
+    );
   });
 
   describe('"Saving…" on Wave', () => {

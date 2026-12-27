@@ -326,9 +326,6 @@ export const noteMachine = setup({
     refetchAndNavigate: fromPromise(async () => {}),
   },
   guards: {
-    // On Wave, pauseDrawing finishes a stroke in progress, so an event can
-    // follow the pause that led into a background state.
-    isWave: () => penBackend === 'wave',
     isCurrentlyBackgrounded: ({ context }) => context.currentBackgrounded,
     needsForegroundRestore: ({ context }) => context.foregroundRestoreNeeded,
     isSurfaceRecreated: ({ context }) => context.surfaceRecreated,
@@ -913,7 +910,7 @@ export const noteMachine = setup({
               {
                 // Timers stand still in the background, so do not settle. The stroke that the
                 // pause cut may come after this: `backgrounded` and `writing` both save it.
-                guard: and(['isWave', 'isCurrentlyBackgrounded']),
+                guard: 'isCurrentlyBackgrounded',
                 target: 'deciding',
                 actions: ['clearIntentPause', 'clearPausePromise'],
               },
@@ -944,12 +941,9 @@ export const noteMachine = setup({
         settling: {
           after: { [SAVE_DEBOUNCE_MS]: 'deciding' },
           on: {
-            // Once foregrounded, do not keep the background quiet-period
-            // delay on the way back to drawing. Background-only settling
-            // still gives late stroke events a full debounce window.
+            // Coming back must not wait on the way to drawing.
             APP_FOREGROUND: { target: 'deciding', actions: 'markForeground' },
             APP_BACKGROUND: {
-              guard: 'isWave',
               target: 'pausing',
               actions: ['markBackgroundAndNeedPause', 'startPause'],
             },
