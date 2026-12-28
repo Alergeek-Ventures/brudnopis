@@ -1,7 +1,7 @@
 # Privacy Policy for Brudnopis
 
 **Effective date:** March 26, 2026
-**Last updated:** March 26, 2026
+**Last updated:** December 28, 2026
 
 ## Developer
 
@@ -51,9 +51,10 @@ parties.
 
 ## Data Retention and Deletion
 
-All your data is stored locally on your device. We have no access to it. You can
-delete your data at any time by clearing the app's data in your device settings
-or by uninstalling the app.
+Your notes are saved as SVG files in the folder you choose on your device. We
+have no access to them. Delete notes in the app and empty its trash, or delete
+the files in that folder. Uninstalling the app or clearing its data removes the
+app's settings, but leaves your notes in the folder.
 
 ## Children's Privacy
 
