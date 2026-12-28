@@ -70,6 +70,11 @@ function useDocumentList() {
     router.push({ pathname: '/canvas', params: { folderUri } });
   };
 
+  const handleOpenDocument = (doc: DocumentInfo) => {
+    // The folder too: a new note started from this one is created there.
+    router.push({ pathname: '/canvas', params: { fileUri: doc.uri, folderUri } });
+  };
+
   const handleTrashDocuments = (docs: DocumentInfo[], onComplete?: () => void) => {
     if (docs.length === 0) return;
     trashMutation.mutate(
@@ -84,6 +89,7 @@ function useDocumentList() {
     shouldRedirectNoFolder,
     shouldRedirectError,
     handleNewDocument,
+    handleOpenDocument,
     handleTrashDocuments,
   };
 }
@@ -161,6 +167,7 @@ export function DocumentList() {
     shouldRedirectNoFolder,
     shouldRedirectError,
     handleNewDocument,
+    handleOpenDocument,
     handleTrashDocuments,
   } = useDocumentList();
 
@@ -200,10 +207,6 @@ export function DocumentList() {
   }
 
   // ── Card interaction ─────────────────────────────────────────
-
-  const handleOpenDocument = (doc: DocumentInfo) => {
-    router.push({ pathname: '/canvas', params: { fileUri: doc.uri } });
-  };
 
   const handleCardPress = (doc: DocumentInfo) => {
     if (isSelecting) {
