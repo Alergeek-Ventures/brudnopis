@@ -121,8 +121,7 @@ class DrawingCanvasView(
     private var useWaveInk = false
 
     // The exclude rects prop usually arrives before the surface, and so before the pen backend.
-    // Volatile: the Onyx SDK reads it for the log on its own thread.
-    @Volatile private var excludeRects: List<Rect> = emptyList()
+    private var excludeRects: List<Rect> = emptyList()
 
     /** When the last stroke or erase was sent to JS (elapsedRealtime). */
     private var lastPenEventAt = 0L
