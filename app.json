@@ -3,7 +3,7 @@
     "name": "Brudnopis",
     "slug": "notes",
     "owner": "alergeek",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./src/assets/images/icon.png",
     "scheme": "notes",

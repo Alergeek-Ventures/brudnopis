@@ -49,6 +49,9 @@ yarn-error.*
 /ios
 /android
 /local.properties
+/.android/
+*.apk
+*.aab
 
 # Expo module build artifacts
 src/native-modules/**/android/build/

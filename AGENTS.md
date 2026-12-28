@@ -27,6 +27,10 @@ Use `pnpm test` to run `vitest` tests.
 Not all changes can be tested by you - ask user for manual testing. Enable / add
 debug logging (e.g. in Xstate machine) in case bugs arise and trace user actions through the app.
 
+## Releasing
+
+Follow [RELEASING.md](RELEASING.md) to publish an update to Google Play or to a tablet over adb.
+
 ## Query Cache Invalidation
 
 The `QueryClient` in `src/app/_layout.tsx` uses a global `onSuccess` handler on mutations that invalidates **all** queries after every mutation. This is intentional:
