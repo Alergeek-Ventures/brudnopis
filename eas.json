@@ -24,10 +24,6 @@
         "track": "production",
         "releaseStatus": "completed"
       }
-    },
-    "open-testing": {
-      "extends": "production",
-      "android": { "track": "beta" }
     }
   }
 }

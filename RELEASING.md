@@ -10,9 +10,9 @@ listing, countries, price, permissions, collected data or the privacy policy.
 - **Version code** is kept by EAS (`appVersionSource: remote`). Every `production` build
   increments it; never set it in `app.json`.
 - **Version name** is `expo.version` in `app.json`. Bump it for every production release.
-- **Submit profiles** in `eas.json`: `production` goes to the Production track, `open-testing` to
-  the Open testing track (`beta`). Both release to 100% of users of the track once Google's review
-  passes; managed publishing is off.
+- **Submit profile** `production` in `eas.json` goes to the Production track and releases to 100% of
+  users once Google's review passes; managed publishing is off. The owner decided on Dec 28, 2026 to
+  skip open testing: try the APK on a tablet, then release straight to Production.
 - Google Play accepts each version code once, so a build submitted to one track cannot be submitted
   to another. Promote it in Play Console instead, or build again.
 - There are no over-the-air updates (`expo-updates` is not installed): every change needs a build.
@@ -38,6 +38,8 @@ EAS CLI must be logged in (`pnpm dlx eas-cli@latest whoami`) as a member of the 
 2. If the change touches the canvas, pen input or saving, try it on a tablet first (see
    [Tablets without the Play Store build](#tablets-without-the-play-store-build)). Tests do not cover
    native drawing. Say in the release report which firmware it was tried on: Wave or stock BOOX.
+   A tablet with Wave does not run the Onyx pen code, so changes to it go out untried; that does not
+   hold a release back.
 
 3. Bump `expo.version` in `app.json`, commit as `chore(release): <version>` and push to `main`.
 
@@ -46,9 +48,6 @@ EAS CLI must be logged in (`pnpm dlx eas-cli@latest whoami`) as a member of the 
    ```bash
    pnpm dlx eas-cli@latest build -p android --profile production --non-interactive --auto-submit
    ```
-
-   For a change that needs testing by others first, use
-   `--auto-submit-with-profile open-testing` instead.
 
 5. Confirm that the build and the submission both report `FINISHED`. The build list also shows the
    version code:
