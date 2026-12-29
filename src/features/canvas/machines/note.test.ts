@@ -1740,4 +1740,77 @@ describe('note persistence lifecycle', () => {
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(actor.getSnapshot().value).toBe('idle');
   });
+
+  describe('leaving the app while a note is being opened', () => {
+    it.each(['fails', 'works'] as const)(
+      'leaves the pen off until the return when the start %s',
+      async (outcome) => {
+        const started = deferred<void>();
+        canvas.startDrawing.mockReturnValueOnce(started.promise);
+        const { actor } = await startNote('saf://existing');
+        vi.useFakeTimers();
+        expect(actor.getSnapshot().value).toBe('restoring');
+        canvas.startDrawing.mockClear();
+        canvas.pauseDrawing.mockClear();
+        actor.send({ type: 'APP_BACKGROUND' });
+        if (outcome === 'fails') started.reject(new Error('native'));
+        else started.resolve();
+        await flush();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(canvas.startDrawing).not.toHaveBeenCalled();
+        expect(canvas.pauseDrawing).toHaveBeenCalledTimes(1);
+        expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+        canvas.loadStrokes.mockClear();
+        actor.send({ type: 'APP_FOREGROUND' });
+        await flush();
+        expect(canvas.loadStrokes).toHaveBeenCalledTimes(1);
+        expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+        expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+      },
+    );
+
+    it('does not start the pen when the strokes are still being drawn', async () => {
+      const loaded = deferred<void>();
+      canvas.loadStrokes.mockReturnValueOnce(loaded.promise);
+      const { actor } = await startNote('saf://existing');
+      expect(actor.getSnapshot().value).toBe('restoring');
+      actor.send({ type: 'APP_BACKGROUND' });
+      loaded.resolve();
+      await flush();
+      expect(canvas.startDrawing).not.toHaveBeenCalled();
+      expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+    });
+
+    it('does not start the pen when the file is still being read', async () => {
+      const file = deferred<string>();
+      storage.loadDocument.mockReturnValueOnce(file.promise);
+      const { actor } = await startNote('saf://existing');
+      actor.send({ type: 'APP_BACKGROUND' });
+      file.resolve('<svg>existing</svg>');
+      await flush();
+      await flush();
+      expect(canvas.startDrawing).not.toHaveBeenCalled();
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      expect(canvas.loadStrokes.mock.lastCall as unknown as [unknown[]]).toEqual([
+        [expect.anything()],
+      ]);
+      expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    });
+
+    it('starts the pen once when the app is back before the file is read', async () => {
+      const file = deferred<string>();
+      storage.loadDocument.mockReturnValueOnce(file.promise);
+      const { actor } = await startNote('saf://existing');
+      actor.send({ type: 'APP_BACKGROUND' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      file.resolve('<svg>existing</svg>');
+      await flush();
+      await flush();
+      expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+      expect(actor.getSnapshot().context.foregroundRestoreNeeded).toBe(false);
+    });
+  });
 });

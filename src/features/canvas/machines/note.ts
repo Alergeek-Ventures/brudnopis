@@ -63,11 +63,13 @@ const loadDoc = fromPromise(async ({ input }: { input: { fileUri: string | null 
 const restoreAndStart = fromPromise(
   async ({
     input,
+    signal,
   }: {
     input: {
       canvasRef: MutableRefObject<DrawingCanvasRef | null>;
       strokes: Stroke[];
     };
+    signal: AbortSignal;
   }) => {
     const canvas = input.canvasRef.current;
     if (!canvas) throw new Error('Canvas ref is null during restore');
@@ -85,6 +87,8 @@ const restoreAndStart = fromPromise(
       await canvas.loadStrokes(nativeStrokes);
     }
 
+    // The app was left meanwhile.
+    if (signal.aborted) return;
     await canvas.startDrawing();
   },
 );
@@ -589,8 +593,18 @@ export const noteMachine = setup({
           },
         },
       },
-      onDone: {
-        target: 'restoring',
+      onDone: [
+        {
+          // Draw the note and start the pen on the return.
+          guard: 'isCurrentlyBackgrounded',
+          target: '#note.editing.backgrounded',
+          actions: 'markSurfaceRecreated',
+        },
+        { target: 'restoring' },
+      ],
+      on: {
+        APP_BACKGROUND: { actions: 'markBackground' },
+        APP_FOREGROUND: { actions: 'markForeground' },
       },
     },
 
@@ -609,12 +623,20 @@ export const noteMachine = setup({
         }),
         onDone: {
           target: 'editing',
+          actions: 'clearRestoreFlags',
         },
         onError: {
           // Canvas ref was null despite CANVAS_READY having fired — the
           // surface may have been transiently destroyed. Wait for a new
           // CANVAS_READY and retry instead of dead-ending in error.
           target: 'waitingForCanvasRetry',
+        },
+      },
+      on: {
+        // The pen has not been started, or is paused here. The return starts it.
+        APP_BACKGROUND: {
+          target: '#note.saving.pausing',
+          actions: ['markSurfaceRecreated', 'markBackgroundAndNeedPause', 'startPause'],
         },
       },
     },
