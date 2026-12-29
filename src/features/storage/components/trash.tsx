@@ -86,7 +86,7 @@ export function Trash() {
     <View className="flex-1 p-safe">
       {/* Header: selection action bar when selecting, normal header otherwise */}
       {isSelecting ? (
-        <View className="border-b border-gray-300 px-6 pb-4 pt-4">
+        <View className="border-b border-gray-300 px-5 pb-4 pt-4">
           <View className="flex-row items-center justify-between">
             <Pressable
               onPress={clearSelection}
@@ -104,9 +104,9 @@ export function Trash() {
           </View>
         </View>
       ) : (
-        <View className="border-b border-gray-300 px-6 pb-4 pt-4">
+        <View className="border-b border-gray-300 px-5 pb-4 pt-4">
           <View className="flex-row items-center justify-between">
-            <Text className="text-2xl font-bold text-black">Trash</Text>
+            <Text className="text-base font-bold text-black">Trash</Text>
             {items.length > 0 ? (
               <Pressable
                 onPress={() => emptyTrashMutation.mutate()}

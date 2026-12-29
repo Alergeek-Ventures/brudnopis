@@ -9,15 +9,15 @@ export function Settings() {
 
   return (
     <View className="flex-1 pt-safe px-safe">
-      <View className="border-b border-gray-300 px-6 pb-4 pt-2">
-        <Text className="text-2xl font-bold text-black">Settings</Text>
+      <View className="border-b border-gray-300 px-5 pb-4 pt-2">
+        <Text className="text-base font-bold text-black">Settings</Text>
       </View>
 
       <View className="mt-8">
-        <Text className="px-6 pb-2 text-sm font-semibold uppercase tracking-wide text-gray-600">
+        <Text className="px-5 pb-2 text-sm font-semibold uppercase tracking-wide text-gray-600">
           Storage
         </Text>
-        <View className="border-b border-gray-300 px-6 py-4">
+        <View className="border-b border-gray-300 px-5 py-4">
           <Pressable
             onPress={() => changeFolderMutation.mutate()}
             disabled={changeFolderMutation.isPending}
