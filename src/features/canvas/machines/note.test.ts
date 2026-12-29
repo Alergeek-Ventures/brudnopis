@@ -364,6 +364,34 @@ describe('note persistence lifecycle', () => {
     expect(canvas.clear).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { file: 'an existing note', uri: 'saf://existing' },
+    { file: 'a note without a file', uri: null },
+  ])('takes New during an autosave of $file, and resets once it is saved', async ({ uri }) => {
+    const write = deferred<void>();
+    storage.saveDocument.mockReturnValueOnce(write.promise);
+    const { actor, strokesRef } = await startNote(uri);
+    vi.useFakeTimers();
+    stroke(actor);
+    // The button is enabled by this, and stays so: a change of it would redraw the window.
+    expect(actor.getSnapshot().can({ type: 'NEW_NOTE' })).toBe(true);
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ saving: 'writing' });
+    expect(actor.getSnapshot().can({ type: 'NEW_NOTE' })).toBe(true);
+
+    actor.send({ type: 'NEW_NOTE' });
+    write.resolve();
+    await flush();
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(canvas.clear).toHaveBeenCalledTimes(1);
+    expect(strokesRef.current).toEqual([]);
+    expect(actor.getSnapshot().context.fileUri).toBeNull();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
   it('retains the current note when reset fails', async () => {
     const { actor, strokesRef } = await startNote('saf://existing');
     const original = strokesRef.current;

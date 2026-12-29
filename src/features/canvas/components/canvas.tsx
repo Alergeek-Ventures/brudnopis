@@ -242,9 +242,7 @@ function CanvasContent({
             size={toolbarSize}
             onClose={handleClose}
             onNewNote={handleNewNote}
-            newNoteDisabled={
-              !(snapshot.matches({ editing: 'clean' }) || snapshot.matches({ editing: 'dirty' }))
-            }
+            newNoteDisabled={!snapshot.can({ type: 'NEW_NOTE' })}
             onToggleExpand={handleToggleToolbar}
             onRestore={() => setToolbarSize('pill')}
             onLayout={handleToolbarLayout}
