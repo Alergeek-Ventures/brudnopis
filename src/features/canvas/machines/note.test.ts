@@ -1706,4 +1706,38 @@ describe('note persistence lifecycle', () => {
     expect(canvas.clear).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it.each(
+    BACKENDS.flatMap((backend) => [
+      { backend, state: 'resumingPaused' as const },
+      { backend, state: 'resumingFresh' as const },
+    ]),
+  )('closes the note while the pen is being restored: $state on $backend', async (row) => {
+    drawingCanvas.penBackend = row.backend;
+    const navigate = vi.fn();
+    const { actor } = await startNote('saf://existing', navigate);
+    vi.useFakeTimers();
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    const restore = deferred<void>();
+    if (row.state === 'resumingFresh') {
+      canvas.loadStrokes.mockReturnValueOnce(restore.promise);
+      actor.send({ type: 'CANVAS_READY' });
+    } else {
+      canvas.resumeDrawing.mockReturnValueOnce(restore.promise);
+    }
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: row.state });
+    stroke(actor);
+    actor.send({ type: 'CLOSE_NOTE' });
+    restore.resolve();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(storage.saveDocument).toHaveBeenLastCalledWith(
+      'saf://existing',
+      '<svg strokes="2"></svg>',
+    );
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toBe('idle');
+  });
 });

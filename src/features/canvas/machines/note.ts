@@ -818,6 +818,7 @@ export const noteMachine = setup({
           on: {
             APP_BACKGROUND: { actions: 'markBackground' },
             APP_FOREGROUND: { actions: 'markForeground' },
+            CLOSE_NOTE: { target: '#note.saving', actions: 'requestClose' },
             // Cut off by the pause and late. The redraw may have started
             // without it, so start over.
             STROKE_END: {
@@ -883,6 +884,7 @@ export const noteMachine = setup({
           on: {
             APP_BACKGROUND: { actions: 'markBackground' },
             APP_FOREGROUND: { actions: 'markForeground' },
+            CLOSE_NOTE: { target: '#note.saving', actions: 'requestClose' },
             STROKE_END: { actions: 'recordStroke' },
             ERASE_END: { actions: 'recordErase' },
             // Surface was destroyed during resume — the paused OnyxHelper
