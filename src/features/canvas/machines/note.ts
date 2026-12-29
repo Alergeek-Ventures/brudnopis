@@ -339,6 +339,12 @@ export const noteMachine = setup({
       context.revision > context.savedRevision &&
       (context.fileUri !== null || context.strokesRef.current.length > 0),
     isPendingClose: ({ context }) => context.pendingIntent === 'close',
+    /** An autosave leaves the pen as it is. Any other save has paused it, or is followed by a restore. */
+    isAutosave: ({ context }) =>
+      context.pendingIntent === null &&
+      !context.currentBackgrounded &&
+      !context.foregroundRestoreNeeded &&
+      !context.surfaceRecreated,
     isBlankUnsaved: ({ context }) =>
       context.fileUri === null && context.strokesRef.current.length === 0,
   },
@@ -1102,6 +1108,9 @@ export const noteMachine = setup({
         ERASE_END: { actions: 'recordErase' },
         CLOSE_NOTE: { actions: ['requestClose'] },
         NEW_NOTE: { actions: ['requestNewNote'] },
+        // As in `editing`: dropped, a close would leave the pen off after the save.
+        TOOLBAR_EXPANDED: { guard: 'isAutosave', actions: 'pauseDrawing' },
+        TOOLBAR_COLLAPSED: { guard: 'isAutosave', actions: 'resumeDrawing' },
         APP_BACKGROUND: { actions: ['markBackgroundAndNeedPause', 'startPause'] },
         APP_FOREGROUND: { actions: 'markForeground' },
         CANVAS_READY: { actions: 'markSurfaceRecreated' },

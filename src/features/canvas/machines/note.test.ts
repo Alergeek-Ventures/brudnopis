@@ -948,6 +948,70 @@ describe('note persistence lifecycle', () => {
     });
   });
 
+  describe('the toolbar while the note is being saved', () => {
+    /** A note with the toolbar open and its autosave under way. */
+    const startSaving = async () => {
+      const write = deferred<void>();
+      storage.saveDocument.mockReturnValueOnce(write.promise);
+      const { actor } = await startNote('saf://existing');
+      vi.useFakeTimers();
+      stroke(actor);
+      actor.send({ type: 'TOOLBAR_EXPANDED' });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(actor.getSnapshot().value).toEqual({ saving: 'writing' });
+      canvas.pauseDrawing.mockClear();
+      canvas.resumeDrawing.mockClear();
+      return { actor, write };
+    };
+
+    it('turns the pen on when the toolbar closes, and saves the next stroke', async () => {
+      const { actor, write } = await startSaving();
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      expect(canvas.resumeDrawing).toHaveBeenCalledTimes(1);
+      stroke(actor);
+      write.resolve();
+      await flush();
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+      expect(storage.saveDocument).toHaveBeenLastCalledWith(
+        'saf://existing',
+        '<svg strokes="3"></svg>',
+      );
+    });
+
+    it('pauses the pen when the toolbar opens', async () => {
+      const { actor, write } = await startSaving();
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      actor.send({ type: 'TOOLBAR_EXPANDED' });
+      expect(canvas.pauseDrawing).toHaveBeenCalledTimes(1);
+      write.resolve();
+      await flush();
+      expect(canvas.resumeDrawing).toHaveBeenCalledTimes(1);
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      expect(canvas.resumeDrawing).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the pen off for a toolbar that closes after New', async () => {
+      const { actor } = await startSaving();
+      actor.send({ type: 'NEW_NOTE' });
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      expect(canvas.resumeDrawing).not.toHaveBeenCalled();
+    });
+
+    it('leaves the pen off in the background, and turns it on after the return', async () => {
+      const { actor, write } = await startSaving();
+      actor.send({ type: 'APP_BACKGROUND' });
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      expect(canvas.resumeDrawing).not.toHaveBeenCalled();
+      actor.send({ type: 'APP_FOREGROUND' });
+      actor.send({ type: 'TOOLBAR_COLLAPSED' });
+      expect(canvas.resumeDrawing).not.toHaveBeenCalled();
+      write.resolve();
+      await flush();
+      await flush();
+      expect(canvas.resumeDrawing).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    });
+  });
   it('does not create a document for blank clean background', async () => {
     const { actor } = await startNote();
     vi.useFakeTimers();
