@@ -105,6 +105,27 @@ function PlainIcon({ Icon, size, color }: { Icon: IconComponent; size: number; c
   return <Icon size={size} color={color} />;
 }
 
+/**
+ * The selected tool on a collapsed toolbar. Lines are always black on Wave and only filled shapes
+ * have a color, as a thin line in a light color is hard to see on the panel.
+ */
+function ActiveToolIcon({ Icon, color }: { Icon: IconComponent; color: string | null }) {
+  if (!IS_PILL_CLEAR) return <Icon size={26} color={color ?? '#888'} />;
+  return (
+    <View>
+      <HaloIcon Icon={Icon} size={26} color="black" />
+      {color ? (
+        <View className="absolute -bottom-2 -right-2 rounded-full bg-white p-0.5">
+          <View
+            className="h-3 w-3 rounded-full border border-black"
+            style={{ backgroundColor: color }}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 // ── Component ──────────────────────────────────────────────────
 
 /**
@@ -170,7 +191,7 @@ export function Toolbar({
   const currentSettings = penSettings[currentStyle];
   const widthPresets = getWidthPresets(currentStyle);
   const ActiveIcon = TOOL_ICONS[activeTool];
-  const activeColor = activeTool === 'eraser' ? '#888' : currentSettings.color;
+  const activeColor = activeTool === 'eraser' ? null : currentSettings.color;
   const expanded = size === 'expanded';
 
   // ── Render ─────────────────────────────────────────────────
@@ -314,7 +335,7 @@ export function Toolbar({
             accessibilityLabel="Expand toolbar"
             className="rounded-r-lg p-3 active:bg-gray-200"
           >
-            <PillIcon Icon={ActiveIcon} size={26} color={activeColor} />
+            <ActiveToolIcon Icon={ActiveIcon} color={activeColor} />
           </Pressable>
         </View>
       ) : null}
@@ -333,7 +354,7 @@ export function Toolbar({
             accessibilityLabel="Show toolbar"
             className="rounded-lg p-3 active:bg-gray-200"
           >
-            <PillIcon Icon={ActiveIcon} size={26} color={activeColor} />
+            <ActiveToolIcon Icon={ActiveIcon} color={activeColor} />
           </Pressable>
         </View>
       ) : null}
