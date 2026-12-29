@@ -137,9 +137,16 @@ class DrawingCanvasView(
             val h = surfaceView.height
             if (w <= 0 || h <= 0) return
 
-            bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            bitmapCanvas = Canvas(bitmap!!)
-            drawBackground(bitmapCanvas!!, w, h)
+            // The bitmap and the strokes outlive the surface. Keep them, so that the pen can start
+            // at once: loading a large note again takes over a second, and strokes made meanwhile
+            // are lost.
+            val kept = bitmap
+            if (kept == null || kept.width != w || kept.height != h || currentStrokePoints.isNotEmpty()) {
+                // The Onyx SDK may leave a stroke unfinished when it closes. JS never hears of it,
+                // so it must not stay on the bitmap.
+                currentStrokePoints.clear()
+                createBitmap(w, h)
+            }
             drawBitmapToSurface()
 
             // Initialize the Onyx SDK but do NOT open raw drawing yet.
@@ -155,13 +162,10 @@ class DrawingCanvasView(
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             val oldBitmap = bitmap
             if (oldBitmap != null && (oldBitmap.width != width || oldBitmap.height != height)) {
-                val newBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val newCanvas = Canvas(newBitmap)
-                drawBackground(newCanvas, width, height)
-                newCanvas.drawBitmap(oldBitmap, 0f, 0f, bitmapPaint)
-                bitmap = newBitmap
-                bitmapCanvas = newCanvas
+                // Not a copy of the old bitmap: after a rotation it lacks what lay outside it.
+                createBitmap(width, height)
                 oldBitmap.recycle()
+                drawBitmapToSurface()
             }
         }
 
@@ -661,9 +665,17 @@ class DrawingCanvasView(
         return result
     }
 
+    /** Replace the bitmap with one of this size that shows all retained strokes. */
+    private fun createBitmap(width: Int, height: Int) {
+        val newBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap = newBitmap
+        bitmapCanvas = Canvas(newBitmap)
+        redrawBitmap()
+    }
+
     /**
      * Redraw the entire bitmap from scratch: background + all retained strokes.
-     * Used after eraser removes strokes.
+     * Used after eraser removes strokes, and for a new bitmap.
      */
     private fun redrawBitmap() {
         val canvas = bitmapCanvas ?: return
@@ -921,6 +933,9 @@ class DrawingCanvasView(
         // The JS-side machine calls startDrawing() after this completes.
         drawBitmapToSurface()
     }
+
+    /** Strokes on the bitmap. They outlive the surface, but not this view. */
+    fun getStrokeCount(): Int = strokes.size
 
     fun clear() {
         val canvas = bitmapCanvas ?: return

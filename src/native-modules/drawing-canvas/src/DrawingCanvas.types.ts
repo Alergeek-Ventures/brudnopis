@@ -103,4 +103,9 @@ export type DrawingCanvasRef = {
   yieldScreen: () => Promise<void>;
   clear: () => Promise<void>;
   loadStrokes: (strokes: NativeStrokeData[]) => Promise<void>;
+  /**
+   * Number of strokes the view holds and shows. It keeps them when its surface is destroyed and
+   * recreated, so a return to the app needs no loadStrokes. A new view holds none.
+   */
+  getStrokeCount: () => Promise<number>;
 };

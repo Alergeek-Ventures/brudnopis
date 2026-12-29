@@ -97,6 +97,10 @@ class DrawingCanvasModule : Module() {
                 view.loadStrokes(strokes)
             }
 
+            AsyncFunction("getStrokeCount") { view: DrawingCanvasView ->
+                view.getStrokeCount()
+            }
+
             OnViewDestroys { view: DrawingCanvasView ->
                 view.cleanup()
             }

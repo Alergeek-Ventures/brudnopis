@@ -62,6 +62,8 @@ const deferred = <T>(): Deferred<T> => {
 
 const canvas = {
   loadStrokes: vi.fn(() => Promise.resolve()),
+  // -1: a view that lacks strokes, so that a restore has to load them.
+  getStrokeCount: vi.fn(() => Promise.resolve(-1)),
   startDrawing: vi.fn(() => Promise.resolve()),
   // false: the Onyx backend never promises that no late stroke will come.
   pauseDrawing: vi.fn(() => Promise.resolve(false)),
@@ -1441,6 +1443,52 @@ describe('note persistence lifecycle', () => {
       expect(strokesRef.current).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(1000);
       expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(BACKENDS)(
+    'starts the pen without a load when the view kept its strokes on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const { actor, strokesRef } = await startNote('saf://existing');
+      vi.useFakeTimers();
+      actor.send({ type: 'APP_BACKGROUND' });
+      await vi.advanceTimersByTimeAsync(1000);
+      canvas.loadStrokes.mockClear();
+      canvas.startDrawing.mockClear();
+      canvas.getStrokeCount.mockResolvedValueOnce(strokesRef.current.length);
+      actor.send({ type: 'CANVAS_READY' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      expect(canvas.loadStrokes).not.toHaveBeenCalled();
+      expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    },
+  );
+
+  it.each(BACKENDS)(
+    'keeps a stroke that arrives while the view is asked for its strokes on %s',
+    async (backend) => {
+      drawingCanvas.penBackend = backend;
+      const count = deferred<number>();
+      const { actor, strokesRef } = await startNote('saf://existing');
+      vi.useFakeTimers();
+      actor.send({ type: 'APP_BACKGROUND' });
+      await vi.advanceTimersByTimeAsync(1000);
+      canvas.loadStrokes.mockClear();
+      canvas.startDrawing.mockClear();
+      // The view already holds the stroke that is still on its way here.
+      canvas.getStrokeCount.mockReturnValueOnce(count.promise).mockResolvedValueOnce(2);
+      actor.send({ type: 'CANVAS_READY' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      stroke(actor);
+      count.resolve(2);
+      await flush();
+      expect(strokesRef.current).toHaveLength(2);
+      expect(canvas.loadStrokes).not.toHaveBeenCalled();
+      expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'dirty' });
     },
   );
 

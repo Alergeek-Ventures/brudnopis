@@ -199,9 +199,9 @@ const einkRefresh = fromPromise(async () => {
  *   skip the expensive loadStrokes redraw. A pauseDrawing + resumeDrawing
  *   toggle kicks the Onyx SDK back to life (same mechanism as toolbar
  *   expand/collapse). This eliminates the visible flash.
- * - Surface recreated (e.g. full app switch): bitmap is gone, so we
- *   redraw from strokesRef via loadStrokes, then open raw drawing from
- *   scratch with startDrawing (fresh OnyxHelper).
+ * - Surface recreated (e.g. full app switch): the view draws the strokes it
+ *   kept, and we open raw drawing from scratch with startDrawing (fresh
+ *   OnyxHelper). We load strokesRef first only if the view lacks strokes.
  */
 const restoreCanvas = fromPromise(
   async ({
@@ -223,19 +223,22 @@ const restoreCanvas = fromPromise(
     );
 
     if (input.surfaceRecreated) {
-      // Surface was destroyed and recreated — the bitmap is gone.
-      // Full redraw from strokesRef, then open raw drawing from scratch.
-      // Also with no strokes: a restore that this one replaces may have drawn
-      // a stroke that was erased since.
-      const nativeStrokes: NativeStrokeData[] = input.strokes.map((s) => ({
-        points: encodePoints(s.points),
-        color: s.color,
-        width: s.width,
-        ...(s.style && { style: s.style }),
-      }));
-      await canvas.loadStrokes(nativeStrokes);
-      // Replaced meanwhile: the pen now belongs to what came after.
+      // The surface was destroyed and recreated. The view has already drawn the
+      // strokes it kept, so the pen can start at once. Only a view that does not
+      // hold the same strokes (such as a new one) needs a load, which is slow.
+      const keptCount = await canvas.getStrokeCount();
       if (signal.aborted) return;
+      if (keptCount !== input.strokes.length) {
+        const nativeStrokes: NativeStrokeData[] = input.strokes.map((s) => ({
+          points: encodePoints(s.points),
+          color: s.color,
+          width: s.width,
+          ...(s.style && { style: s.style }),
+        }));
+        await canvas.loadStrokes(nativeStrokes);
+        // Replaced meanwhile: the pen now belongs to what came after.
+        if (signal.aborted) return;
+      }
       await canvas.startDrawing();
     } else {
       // Surface survived (e.g. notification shade) — the bitmap is intact.
