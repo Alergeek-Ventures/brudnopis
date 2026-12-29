@@ -6,7 +6,11 @@ import { StorageAccessFramework } from 'expo-file-system/legacy';
 
 import type { DocumentInfo } from '@/features/storage/types';
 import { parseFilenameToDate } from '@/features/storage/utilities/naming';
-import { extractFilename, loadDocument } from '@/features/storage/utilities/storage';
+import {
+  extractFilename,
+  finishInterruptedSaves,
+  loadDocument,
+} from '@/features/storage/utilities/storage';
 
 /**
  * The note list on the Wave ROM: shown from what is known, then read again note by note.
@@ -42,6 +46,7 @@ async function* readFolder(
   getKnown: () => DocumentInfo[],
 ): AsyncGenerator<ReadStep> {
   const startedAt = performance.now();
+  await finishInterruptedSaves();
   const uris = await StorageAccessFramework.readDirectoryAsync(folderUri);
   const files = uris
     .map((uri) => ({ uri, filename: extractFilename(uri) }))

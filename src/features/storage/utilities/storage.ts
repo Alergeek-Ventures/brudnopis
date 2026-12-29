@@ -1,9 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  readAsStringAsync,
-  StorageAccessFramework,
-  writeAsStringAsync,
-} from 'expo-file-system/legacy';
+import { readAsStringAsync, StorageAccessFramework } from 'expo-file-system/legacy';
+import { finishInterruptedWrites, writeNote } from 'note-files';
 
 import type { DocumentInfo } from '../types';
 import { generateFilename, parseFilenameToDate } from './naming';
@@ -39,6 +36,17 @@ export async function clearSavedFolderUri(): Promise<void> {
   await AsyncStorage.removeItem(FOLDER_URI_KEY);
 }
 
+// ── Interrupted saves ──────────────────────────────────────────
+
+/** Wait for this before reading notes. Never fails: the notes have to open anyway. */
+export async function finishInterruptedSaves(): Promise<void> {
+  try {
+    await finishInterruptedWrites();
+  } catch (err) {
+    console.error('Failed to finish interrupted saves:', err);
+  }
+}
+
 // ── Document listing ───────────────────────────────────────────
 
 /**
@@ -66,6 +74,7 @@ export function extractFilename(uri: string): string {
  * Reads each SVG in parallel to provide content for thumbnail rendering.
  */
 export async function listDocuments(folderUri: string): Promise<DocumentInfo[]> {
+  await finishInterruptedSaves();
   const uris = await StorageAccessFramework.readDirectoryAsync(folderUri);
 
   const svgEntries = uris
@@ -158,17 +167,18 @@ export async function deleteDocument(fileUri: string): Promise<void> {
 }
 
 /**
- * Save SVG content to an existing document.
+ * Save SVG content to an existing document. Resolves when it is on the disk.
  */
 export async function saveDocument(fileUri: string, svgContent: string): Promise<void> {
   const encoded = ensureSafUriEncoded(fileUri);
-  await writeAsStringAsync(encoded, svgContent);
+  await writeNote(encoded, svgContent);
 }
 
 /**
  * Load SVG content from a document.
  */
 export async function loadDocument(fileUri: string): Promise<string> {
+  await finishInterruptedSaves();
   const encoded = ensureSafUriEncoded(fileUri);
   return readAsStringAsync(encoded);
 }
@@ -206,13 +216,13 @@ export async function moveDocumentToTrash(
   filename: string,
 ): Promise<string> {
   const trashUri = await getOrCreateTrashFolder(folderUri);
-  const content = await readAsStringAsync(ensureSafUriEncoded(fileUri));
+  const content = await loadDocument(fileUri);
   const newUri = await StorageAccessFramework.createFileAsync(
     ensureSafUriEncoded(trashUri),
     filename,
     'image/svg+xml',
   );
-  await writeAsStringAsync(ensureSafUriEncoded(newUri), content);
+  await saveDocument(newUri, content); // before the only other copy goes
   await deleteDocument(fileUri);
   return newUri;
 }
@@ -227,13 +237,13 @@ export async function moveDocumentFromTrash(
   trashFileUri: string,
   filename: string,
 ): Promise<string> {
-  const content = await readAsStringAsync(ensureSafUriEncoded(trashFileUri));
+  const content = await loadDocument(trashFileUri);
   const newUri = await StorageAccessFramework.createFileAsync(
     ensureSafUriEncoded(folderUri),
     filename,
     'image/svg+xml',
   );
-  await writeAsStringAsync(ensureSafUriEncoded(newUri), content);
+  await saveDocument(newUri, content); // before the only other copy goes
   await deleteDocument(trashFileUri);
   return newUri;
 }

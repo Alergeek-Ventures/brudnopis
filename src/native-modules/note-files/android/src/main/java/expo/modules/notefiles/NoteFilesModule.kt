@@ -1,0 +1,37 @@
+package expo.modules.notefiles
+
+import android.net.Uri
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+class NoteFilesModule : Module() {
+    private val journal by lazy {
+        NoteJournal(appContext.reactContext ?: throw Exceptions.ReactContextLost())
+    }
+
+    /**
+     * One at a time, in the order of the calls. Taken before the thread changes: Expo starts the
+     * functions in order, the threads of Dispatchers.IO do not.
+     */
+    private val lock = Mutex()
+
+    // On a thread of their own: they wait for the disk, and the queue that Expo runs the functions
+    // of all modules on would wait with them.
+    override fun definition() = ModuleDefinition {
+        Name("NoteFiles")
+
+        AsyncFunction("writeNote") Coroutine { uri: String, content: String ->
+            lock.withLock { withContext(Dispatchers.IO) { journal.write(Uri.parse(uri), content) } }
+        }
+
+        AsyncFunction("finishInterruptedWrites") Coroutine { ->
+            lock.withLock { withContext(Dispatchers.IO) { journal.finishInterruptedWrites() } }
+        }
+    }
+}

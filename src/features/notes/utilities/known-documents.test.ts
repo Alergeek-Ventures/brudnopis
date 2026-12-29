@@ -5,12 +5,18 @@ import type { DocumentInfo } from '@/features/storage/types';
 const files = vi.hoisted(() => ({
   readDirectoryAsync: vi.fn(),
   readAsStringAsync: vi.fn(),
+  finishInterruptedWrites: vi.fn(async () => {}),
 }));
 vi.mock('expo-file-system/legacy', () => ({
   StorageAccessFramework: { readDirectoryAsync: files.readDirectoryAsync },
   readAsStringAsync: files.readAsStringAsync,
 }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
+
+vi.mock('note-files', () => ({
+  finishInterruptedWrites: files.finishInterruptedWrites,
+  writeNote: vi.fn(),
+}));
 
 const mockVirtual = (path: string, factory: () => unknown) =>
   (vi.doMock as unknown as (...args: [string, () => unknown, { virtual: true }]) => void)(
@@ -57,6 +63,23 @@ describe('note list on Wave', () => {
     files.readAsStringAsync.mockImplementation(
       (uri: string) => new Promise((finish) => reads.push({ uri, finish })),
     );
+  });
+
+  it('reads nothing before the saves that a power loss cut off are finished', async () => {
+    let finish = () => {};
+    files.finishInterruptedWrites.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    files.readDirectoryAsync.mockClear();
+    openList(client);
+    await settle();
+    expect(files.readDirectoryAsync).not.toHaveBeenCalled();
+
+    finish();
+    await settle();
+    expect(reads).toHaveLength(1);
   });
 
   it('shows the names first and then the notes one by one, newest first', async () => {
