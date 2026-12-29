@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   BackHandler,
   type LayoutChangeEvent,
+  PixelRatio,
   Pressable,
   Text,
   View,
@@ -22,12 +23,13 @@ import { withUniwind } from 'uniwind';
 import { noteMachineAtom } from '@/features/canvas/atoms/note-machine';
 import { DEFAULT_PEN_SETTINGS, penSettingsAtom } from '@/features/canvas/atoms/pen-settings';
 import { isNoteClosing, showsSaving } from '@/features/canvas/utilities/shows-saving';
+import { isStrokeNearToolbar } from '@/features/canvas/utilities/stroke-near-toolbar';
 import { toolbarExcludeRects } from '@/features/canvas/utilities/toolbar-exclude-rects';
 import type { Stroke, StrokeStyle } from '@/features/svg/types';
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '@/types/canvas';
 
-import { Toolbar } from './toolbar';
+import { Toolbar, type ToolbarSize } from './toolbar';
 
 // withUniwind auto-mode intercepts any prop whose name ends with "Style" and
 // wraps it in a style-merge array, which breaks native string props like
@@ -58,7 +60,7 @@ function CanvasContent({
 }) {
   const canvasRef = useRef<DrawingCanvasRef>(null);
   const strokesRef = useRef<Stroke[]>([]);
-  const [toolbarExpanded, setToolbarExpanded] = useState(false);
+  const [toolbarSize, setToolbarSize] = useState<ToolbarSize>('pill');
   const [snapshot, send] = useAtom(noteMachineAtom);
 
   const isClosing = isNoteClosing(snapshot);
@@ -81,7 +83,7 @@ function CanvasContent({
   // declarative alternative exists in React Native.
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setToolbarExpanded(false);
+      setToolbarSize('pill');
       send({ type: 'CLOSE_NOTE' });
       return true;
     });
@@ -122,6 +124,7 @@ function CanvasContent({
       width: event.nativeEvent.width,
       style: (event.nativeEvent.style || 'pencil') as StrokeStyle,
     });
+    makeRoomForWriting(event.nativeEvent.points);
   };
 
   const handleEraseEnd = (event: EraseEndEvent) => {
@@ -135,14 +138,14 @@ function CanvasContent({
     // Closing pauses drawing itself when persistence is required. Avoid a
     // separate collapse event, which could resume drawing under the toolbar
     // if persistence fails.
-    setToolbarExpanded(false);
+    setToolbarSize('pill');
     send({ type: 'CLOSE_NOTE' });
   };
 
   const handleNewNote = () => {
     // Do not send TOOLBAR_COLLAPSED here: NEW_NOTE pauses drawing itself,
     // and a second resume event would race the reset actor.
-    setToolbarExpanded(false);
+    setToolbarSize('pill');
     send({ type: 'NEW_NOTE' });
   };
 
@@ -167,23 +170,37 @@ function CanvasContent({
   const excludeRects = toolbarExcludeRects(penBackend, {
     toolbar: toolbarRect,
     pill: pillRect,
-    expanded: toolbarExpanded,
+    expanded: toolbarSize === 'expanded',
   });
+
+  /**
+   * Shrinks the toolbar to its corner button after a stroke near it. Wave only: there the panel
+   * shows the change together with the page, about a second after the last stroke. It stays small
+   * until it is tapped, as a return by itself would cover the writing again.
+   */
+  const makeRoomForWriting = (points: string) => {
+    if (penBackend !== 'wave' || toolbarSize !== 'pill') return;
+    const isNear = excludeRects?.some((rect) =>
+      isStrokeNearToolbar(points, rect, PixelRatio.get()),
+    );
+    // The toolbar may have been expanded since the stroke.
+    if (isNear) setToolbarSize((size) => (size === 'pill' ? 'corner' : size));
+  };
 
   // ── Toolbar expand / collapse → XState ─────────────────────
   // Pauses raw drawing when expanded (so color/width pickers get
   // touch events), resumes when collapsed.
 
   const handleToggleToolbar = () => {
-    setToolbarExpanded((prev) => {
-      const next = !prev;
-      send({ type: next ? 'TOOLBAR_EXPANDED' : 'TOOLBAR_COLLAPSED' });
+    setToolbarSize((prev) => {
+      const next = prev === 'expanded' ? 'pill' : 'expanded';
+      send({ type: next === 'expanded' ? 'TOOLBAR_EXPANDED' : 'TOOLBAR_COLLAPSED' });
       return next;
     });
   };
 
   const handleDismissToolbar = () => {
-    setToolbarExpanded(false);
+    setToolbarSize('pill');
     send({ type: 'TOOLBAR_COLLAPSED' });
   };
 
@@ -218,17 +235,18 @@ function CanvasContent({
       ) : null}
       {isClosing ? null : (
         <>
-          {toolbarExpanded ? (
+          {toolbarSize === 'expanded' ? (
             <Pressable className="absolute inset-0 z-10" onPress={handleDismissToolbar} />
           ) : null}
           <Toolbar
-            expanded={toolbarExpanded}
+            size={toolbarSize}
             onClose={handleClose}
             onNewNote={handleNewNote}
             newNoteDisabled={
               !(snapshot.matches({ editing: 'clean' }) || snapshot.matches({ editing: 'dirty' }))
             }
             onToggleExpand={handleToggleToolbar}
+            onRestore={() => setToolbarSize('pill')}
             onLayout={handleToolbarLayout}
             onPillLayout={handlePillLayout}
             onTouchStart={handleToolbarTouchStart}

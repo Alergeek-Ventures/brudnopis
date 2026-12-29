@@ -1,3 +1,4 @@
+import { penBackend } from 'drawing-canvas';
 import { useAtom } from 'jotai';
 import type { IconProps } from 'phosphor-react-native';
 import { CaretRight, Eraser, FilePlus, Highlighter, Pen, PenNib, X } from 'phosphor-react-native';
@@ -7,6 +8,8 @@ import { type LayoutChangeEvent, Pressable, View } from 'react-native';
 import { DEFAULT_PEN_SETTINGS, penSettingsAtom } from '@/features/canvas/atoms/pen-settings';
 import type { StrokeStyle } from '@/features/svg/types';
 
+import { HaloIcon } from './halo-icon';
+
 /** Phosphor icon component type — all toolbar icons share this shape. */
 type IconComponent = ComponentType<IconProps>;
 
@@ -14,17 +17,25 @@ type IconComponent = ComponentType<IconProps>;
 
 type Tool = StrokeStyle | 'eraser';
 
+/**
+ * "pill": the collapsed toolbar. "corner": only one button of it, out of the way of handwriting
+ * (Wave only).
+ */
+export type ToolbarSize = 'expanded' | 'pill' | 'corner';
+
 type ToolbarProps = {
-  /** Whether the toolbar is currently expanded (controlled by parent). */
-  expanded: boolean;
+  /** Controlled by the parent. */
+  size: ToolbarSize;
   onClose: () => void;
   onNewNote: () => void;
   newNoteDisabled: boolean;
   /** Toggle between collapsed and expanded. */
   onToggleExpand: () => void;
+  /** Bring the pill back from the corner button. */
+  onRestore: () => void;
   /** Reports the toolbar's on-screen bounds (always the expanded size). */
   onLayout: (event: LayoutChangeEvent) => void;
-  /** Reports the collapsed pill's bounds, relative to the toolbar. */
+  /** Reports the bounds of the pill or the corner button, relative to the toolbar. */
   onPillLayout: (event: LayoutChangeEvent) => void;
   /** Any touch on the visible toolbar, before the control under it reacts. */
   onTouchStart: () => void;
@@ -73,10 +84,25 @@ const TOOL_ICONS: Record<Tool, IconComponent> = Object.fromEntries(
   TOOLS.map(({ tool, Icon }) => [tool, Icon]),
 ) as Record<Tool, IconComponent>;
 
+/**
+ * On Wave the page shows through the pill, so that writing under it stays visible. Icons need a
+ * white edge there.
+ */
+const IS_PILL_CLEAR = penBackend === 'wave';
+const COLLAPSED_BOX = `absolute right-0 top-0 mr-safe-offset-2 mt-safe-offset-2 rounded-lg border ${
+  IS_PILL_CLEAR ? 'border-black' : 'border-gray-300 bg-white'
+}`;
+const PILL_DIVIDER = IS_PILL_CLEAR ? '' : 'border-r border-gray-300';
+const PillIcon = IS_PILL_CLEAR ? HaloIcon : PlainIcon;
+
 // ── Helpers ────────────────────────────────────────────────────
 
 function getWidthPresets(style: StrokeStyle) {
   return style === 'marker' ? MARKER_WIDTHS : PEN_WIDTHS;
+}
+
+function PlainIcon({ Icon, size, color }: { Icon: IconComponent; size: number; color: string }) {
+  return <Icon size={size} color={color} />;
 }
 
 // ── Component ──────────────────────────────────────────────────
@@ -93,11 +119,12 @@ function getWidthPresets(style: StrokeStyle) {
  * view bounds never change.
  */
 export function Toolbar({
-  expanded,
+  size,
   onClose,
   onNewNote,
   newNoteDisabled,
   onToggleExpand,
+  onRestore,
   onLayout,
   onPillLayout,
   onTouchStart,
@@ -143,6 +170,8 @@ export function Toolbar({
   const currentSettings = penSettings[currentStyle];
   const widthPresets = getWidthPresets(currentStyle);
   const ActiveIcon = TOOL_ICONS[activeTool];
+  const activeColor = activeTool === 'eraser' ? '#888' : currentSettings.color;
+  const expanded = size === 'expanded';
 
   // ── Render ─────────────────────────────────────────────────
   // The expanded layout is ALWAYS rendered to keep native bounds constant.
@@ -254,9 +283,10 @@ export function Toolbar({
 
       {/* Collapsed pill — absolutely positioned over the invisible expanded
           layout. Only visible when collapsed. */}
-      {!expanded ? (
+      {size === 'pill' ? (
         <View
-          className="absolute right-0 top-0 mr-safe-offset-2 mt-safe-offset-2 flex-row items-center rounded-lg border border-gray-300 bg-white"
+          key="pill"
+          className={`${COLLAPSED_BOX} flex-row items-center`}
           onLayout={onPillLayout}
           onTouchStart={onTouchStart}
         >
@@ -264,9 +294,9 @@ export function Toolbar({
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Close note"
-            className="rounded-l-lg border-r border-gray-300 p-3 active:bg-gray-200"
+            className={`rounded-l-lg p-3 active:bg-gray-200 ${PILL_DIVIDER}`}
           >
-            <X size={26} color="black" />
+            <PillIcon Icon={X} size={26} color="black" />
           </Pressable>
           <Pressable
             onPress={onNewNote}
@@ -274,9 +304,9 @@ export function Toolbar({
             accessibilityRole="button"
             accessibilityLabel="New note"
             accessibilityState={{ disabled: newNoteDisabled }}
-            className="border-r border-gray-300 p-3 active:bg-gray-200 disabled:opacity-40"
+            className={`p-3 active:bg-gray-200 disabled:opacity-40 ${PILL_DIVIDER}`}
           >
-            <FilePlus size={26} color="black" />
+            <PillIcon Icon={FilePlus} size={26} color="black" />
           </Pressable>
           <Pressable
             onPress={onToggleExpand}
@@ -284,10 +314,26 @@ export function Toolbar({
             accessibilityLabel="Expand toolbar"
             className="rounded-r-lg p-3 active:bg-gray-200"
           >
-            <ActiveIcon
-              size={26}
-              color={activeTool === 'eraser' ? '#888' : currentSettings.color}
-            />
+            <PillIcon Icon={ActiveIcon} size={26} color={activeColor} />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* A view of its own (see the Fabric note above), where the pill has its last button. */}
+      {size === 'corner' ? (
+        <View
+          key="corner"
+          className={COLLAPSED_BOX}
+          onLayout={onPillLayout}
+          onTouchStart={onTouchStart}
+        >
+          <Pressable
+            onPress={onRestore}
+            accessibilityRole="button"
+            accessibilityLabel="Show toolbar"
+            className="rounded-lg p-3 active:bg-gray-200"
+          >
+            <PillIcon Icon={ActiveIcon} size={26} color={activeColor} />
           </Pressable>
         </View>
       ) : null}
