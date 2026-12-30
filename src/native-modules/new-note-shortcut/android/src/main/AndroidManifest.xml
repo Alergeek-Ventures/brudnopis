@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity
+      android:name=".NewNoteActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay" />
+    <!-- Merged into the activity of the app: shortcuts belong to the launcher activity. -->
+    <activity android:name="ventures.alergeek.brudnopis.MainActivity">
+      <meta-data
+        android:name="android.app.shortcuts"
+        android:resource="@xml/shortcuts" />
+    </activity>
+  </application>
+</manifest>

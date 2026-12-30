@@ -1,0 +1,12 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/shortcut_new_note"
+    android:shortcutId="new-note"
+    android:shortcutShortLabel="@string/shortcut_new_note">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetClass="expo.modules.newnoteshortcut.NewNoteActivity"
+      android:targetPackage="ventures.alergeek.brudnopis" />
+  </shortcut>
+</shortcuts>

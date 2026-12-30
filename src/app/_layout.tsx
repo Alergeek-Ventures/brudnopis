@@ -16,6 +16,9 @@ import { isBooxDevice } from '@/features/device-gate/utilities/device-check';
 
 SplashScreen.preventAutoHideAsync();
 
+/** A link that starts the app with a note has the list under it, to close the note to. */
+export const unstable_settings = { anchor: 'index' };
+
 const queryClient = new QueryClient({
   defaultOptions: {
     mutations: {

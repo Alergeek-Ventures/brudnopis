@@ -22,6 +22,7 @@ import { withUniwind } from 'uniwind';
 
 import { noteMachineAtom } from '@/features/canvas/atoms/note-machine';
 import { DEFAULT_PEN_SETTINGS, penSettingsAtom } from '@/features/canvas/atoms/pen-settings';
+import { setNewNoteHandler } from '@/features/canvas/utilities/new-note-link';
 import { isNoteClosing, showsSaving } from '@/features/canvas/utilities/shows-saving';
 import { isStrokeNearToolbar } from '@/features/canvas/utilities/stroke-near-toolbar';
 import { toolbarExcludeRects } from '@/features/canvas/utilities/toolbar-exclude-rects';
@@ -88,6 +89,15 @@ function CanvasContent({
       return true;
     });
     return () => subscription.remove();
+  }, [send]);
+
+  // Violation: useEffect for the subscription to links, as for BackHandler above.
+  useEffect(() => {
+    setNewNoteHandler(() => {
+      setToolbarSize('pill');
+      send({ type: 'NEW_NOTE' });
+    });
+    return () => setNewNoteHandler(null);
   }, [send]);
 
   // Violation: Render-time side effect — sends OPEN_NOTE to XState during render.

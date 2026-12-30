@@ -766,6 +766,16 @@ export const noteMachine = setup({
               target: '#note.saving.deciding',
               actions: 'recordErase',
             },
+            // From the home screen, before the app is back. The page is cleared before it shows again.
+            NEW_NOTE: [
+              {
+                // An earlier save failed. If this one does too, the note stays.
+                guard: 'hasUnsavedChanges',
+                target: '#note.saving',
+                actions: 'requestNewNote',
+              },
+              { target: '#note.reset.running' },
+            ],
             APP_FOREGROUND: [
               {
                 guard: ({ context }) => context.pendingIntent !== null && context.intentPauseNeeded,
@@ -841,6 +851,7 @@ export const noteMachine = setup({
             APP_BACKGROUND: { actions: 'markBackground' },
             APP_FOREGROUND: { actions: 'markForeground' },
             CLOSE_NOTE: { target: '#note.saving', actions: 'requestClose' },
+            NEW_NOTE: { target: '#note.saving', actions: 'requestNewNote' },
             // Cut off by the pause and late. The redraw may have started
             // without it, so start over.
             STROKE_END: {
@@ -907,6 +918,7 @@ export const noteMachine = setup({
             APP_BACKGROUND: { actions: 'markBackground' },
             APP_FOREGROUND: { actions: 'markForeground' },
             CLOSE_NOTE: { target: '#note.saving', actions: 'requestClose' },
+            NEW_NOTE: { target: '#note.saving', actions: 'requestNewNote' },
             STROKE_END: { actions: 'recordStroke' },
             ERASE_END: { actions: 'recordErase' },
             // Surface was destroyed during resume — the paused OnyxHelper
@@ -1281,6 +1293,8 @@ export const noteMachine = setup({
 
     error: {
       on: {
+        // The pen has not been started.
+        NEW_NOTE: { target: 'reset', actions: 'markSurfaceRecreated' },
         CLOSE_NOTE: {
           target: 'stopping',
         },

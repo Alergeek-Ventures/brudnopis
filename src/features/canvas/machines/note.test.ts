@@ -482,6 +482,108 @@ describe('note persistence lifecycle', () => {
     vi.useRealTimers();
   });
 
+  it('from the home screen, clears the page of a saved note before the app is back', async () => {
+    const { actor, strokesRef } = await startNote('saf://existing');
+    stroke(actor);
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+
+    actor.send({ type: 'NEW_NOTE' });
+    await flush();
+    expect(canvas.clear).toHaveBeenCalledTimes(1);
+    expect(strokesRef.current).toEqual([]);
+
+    canvas.startDrawing.mockClear();
+    canvas.loadStrokes.mockClear();
+    actor.send({ type: 'CANVAS_READY' });
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+    expect(canvas.loadStrokes).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().context.fileUri).toBeNull();
+
+    // Without a stroke no file is made, however often it is asked for.
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    actor.send({ type: 'NEW_NOTE' });
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    await flush();
+    expect(storage.createDocument).not.toHaveBeenCalled();
+  });
+
+  it('from the home screen, saves first when the save on leaving failed, and keeps the note if it fails again', async () => {
+    storage.saveDocument.mockRejectedValue(new Error('disk full'));
+    const { actor, strokesRef } = await startNote('saf://existing');
+    stroke(actor);
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+    const drawn = strokesRef.current.length;
+
+    actor.send({ type: 'NEW_NOTE' });
+    await flush();
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(2);
+    expect(canvas.clear).not.toHaveBeenCalled();
+    expect(strokesRef.current).toHaveLength(drawn);
+
+    storage.saveDocument.mockResolvedValue(undefined);
+    actor.send({ type: 'NEW_NOTE' });
+    await flush();
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(3);
+    actor.send({ type: 'APP_FOREGROUND' });
+    await flush();
+    await flush();
+    expect(canvas.clear).toHaveBeenCalledTimes(1);
+    expect(strokesRef.current).toEqual([]);
+  });
+
+  it('starts a new note from one that could not be opened', async () => {
+    storage.loadDocument.mockRejectedValueOnce(new Error('gone'));
+    const { actor } = await startNote('saf://gone');
+    expect(actor.getSnapshot().value).toBe('error');
+    canvas.startDrawing.mockClear();
+    actor.send({ type: 'NEW_NOTE' });
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    stroke(actor);
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://one', expect.any(String));
+  });
+  it.each(['resumingFresh', 'resumingPaused'])(
+    'does not lose a request for a new note in %s',
+    async (state) => {
+      vi.useFakeTimers();
+      const { actor } = await startNote('saf://existing');
+      const back = deferred<void>();
+      const pen = state === 'resumingFresh' ? canvas.startDrawing : canvas.resumeDrawing;
+      pen.mockReturnValueOnce(back.promise);
+      actor.send({ type: 'APP_BACKGROUND' });
+      await flush();
+      if (state === 'resumingFresh') actor.send({ type: 'CANVAS_READY' });
+      actor.send({ type: 'APP_FOREGROUND' });
+      await flush();
+      expect(actor.getSnapshot().value).toEqual({ editing: state });
+      actor.send({ type: 'NEW_NOTE' });
+      back.resolve();
+      await flush();
+      vi.advanceTimersByTime(1000);
+      await flush();
+      await flush();
+      expect(canvas.clear).toHaveBeenCalledTimes(1);
+      expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+    },
+  );
   it('starts reset on the first foreground after a backgrounded New save', async () => {
     const write = deferred<void>();
     storage.saveDocument.mockReturnValueOnce(write.promise);
