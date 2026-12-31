@@ -1,6 +1,7 @@
 package expo.modules.notefiles
 
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -28,11 +29,12 @@ internal class NoteThumbnails(private val context: Context) {
     private val resolver = context.contentResolver
     private val directory = File(context.cacheDir, "note-thumbnails")
 
-    /** Size and time of the last write. Unknown is never the same as any other. */
-    private fun version(size: Long?, modified: Long?) =
-        if (size == null || modified == null) "${UUID.randomUUID()}" else "$size-$modified"
+    /** Size and time of the last write, null if the folder does not tell them. */
+    private fun Cursor.version(): String? = if (isNull(2) || isNull(3)) null else "${getLong(2)}-${getLong(3)}"
 
-    private fun picture(name: String, version: String, tile: Tile) = File(directory, "${tile.width}-$version-$name.png")
+    /** A note of an unknown version gets a name of its own, so its picture is drawn on every visit. */
+    private fun picture(name: String, version: String?, tile: Tile) =
+        File(directory, "${tile.width}-${version ?: UUID.randomUUID()}-$name.png")
 
     /**
      * The notes of the folder with the picture of each, null if it has to be drawn. Deletes the
@@ -44,9 +46,9 @@ internal class NoteThumbnails(private val context: Context) {
         val notes = mutableListOf<Map<String, String?>>()
         (resolver.query(files, COLUMNS, null, null, null) ?: throw IOException("Folder cannot be listed")).use { file ->
             while (file.moveToNext()) {
-                val name = file.getString(1)
+                val name = file.getString(1) ?: continue
                 if (!name.endsWith(".svg")) continue
-                val picture = picture(name, version(file.longOrNull(2), file.longOrNull(3)), tile)
+                val picture = picture(name, file.version(), tile)
                 notes += mapOf(
                     "uri" to "${DocumentsContract.buildDocumentUriUsingTree(folder, file.getString(0))}",
                     "filename" to name,
@@ -72,18 +74,18 @@ internal class NoteThumbnails(private val context: Context) {
 
         directory.mkdirs()
         val unfinished = File(directory, "unfinished")
-        unfinished.outputStream().use { if (hasStrokes) bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val isWritten = unfinished.outputStream().use { !hasStrokes || bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
-        if (!unfinished.renameTo(picture)) throw IOException("Picture cannot be stored")
+        if (!isWritten || !unfinished.renameTo(picture)) throw IOException("Picture cannot be stored")
         return address(picture)
     }
 
     /** An empty file stands for a note without strokes, and an empty string for that file. */
     private fun address(picture: File) = if (picture.length() == 0L) "" else "${Uri.fromFile(picture)}"
 
-    private fun describe(note: Uri): Pair<String, String> =
+    private fun describe(note: Uri): Pair<String, String?> =
         resolver.query(note, COLUMNS, null, null, null)?.use { file ->
-            if (file.moveToFirst()) file.getString(1) to version(file.longOrNull(2), file.longOrNull(3)) else null
+            if (file.moveToFirst()) file.getString(1) to file.version() else null
         } ?: throw IOException("Note is gone")
 
     /** Draws what NoteThumbnail in JS shows. Finds the strokes as readPackedDocument in svg-parser.ts does. */
@@ -146,8 +148,6 @@ internal class NoteThumbnails(private val context: Context) {
         }
         return points.isNotEmpty()
     }
-
-    private fun android.database.Cursor.longOrNull(column: Int) = if (isNull(column)) null else getLong(column)
 
     private companion object {
         val COLUMNS = arrayOf(
