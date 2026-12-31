@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Stroke } from '../types';
-import { parseSvgDocument } from './svg-parser';
+import { parseSvgDocument, readPackedDocument, unpackStrokes } from './svg-parser';
 import { serializeSvgDocument } from './svg-serializer';
 
 const sampleStrokes: Stroke[] = [
@@ -208,5 +208,25 @@ describe('round-trip', () => {
     const { strokes, backgroundPattern } = parseSvgDocument(svg);
     expect(strokes).toEqual(sampleStrokes);
     expect(backgroundPattern).toBe('blank');
+  });
+});
+
+describe('readPackedDocument', () => {
+  it('leaves the points as they are in the file, and unpacks them to the same strokes', () => {
+    const svg = serializeSvgDocument(sampleStrokes, 1872, 2404, 'dotted');
+    const { strokes, backgroundPattern } = readPackedDocument(svg);
+    expect(backgroundPattern).toBe('dotted');
+    expect(strokes[0].points).toBe('100,200,0.45,1000;102,203,0.52,1010;105,210,0.61,1020');
+    expect(unpackStrokes(strokes)).toEqual(sampleStrokes);
+    expect(serializeSvgDocument(unpackStrokes(strokes), 1872, 2404, 'dotted')).toBe(svg);
+  });
+
+  it('leaves out strokes with damaged points, as the native canvas does', () => {
+    const packed = ['1,2,3,4', '', '1,2,3', '1,2,3,4;', '5,6,7,8;9'].map((points) => ({
+      points,
+      color: '#000',
+      width: 1,
+    }));
+    expect(unpackStrokes(packed)).toHaveLength(1);
   });
 });

@@ -5,7 +5,7 @@ import { queryClientAtom } from 'jotai-tanstack-query';
 import { atomWithMachine } from 'jotai-xstate';
 import { fromPromise } from 'xstate';
 
-import { rememberSavedDocument } from '@/features/notes/utilities/known-documents';
+import { drawLeftNote, rememberSavedDocument } from '@/features/notes/utilities/known-documents';
 
 import { noteMachine, saveNote } from '../machines/note';
 import { eventSummary } from '../utilities/event-summary';
@@ -72,6 +72,11 @@ export const noteMachineAtom = atomWithMachine(
     const queryClient = get(queryClientAtom);
     return {
       inspect: _debugInspector,
+      actions: {
+        noteLeft: ({ context }: { context: { fileUri: string | null } }) => {
+          if (penBackend === 'wave' && context.fileUri) void drawLeftNote(context.fileUri);
+        },
+      },
       actors: {
         /**
          * Refetch the document list (reads all SVGs from disk) and navigate
@@ -89,7 +94,7 @@ export const noteMachineAtom = atomWithMachine(
         saveSnapshot: fromPromise(async ({ input }: { input: Parameters<typeof saveNote>[0] }) => {
           const saved = await saveNote(input);
           if (penBackend === 'wave') {
-            rememberSavedDocument(queryClient, { uri: saved.fileUri, svgContent: saved.svg });
+            rememberSavedDocument(queryClient, saved.fileUri);
           }
           return saved;
         }),

@@ -1,7 +1,14 @@
 import { penBackend } from 'drawing-canvas';
 import { useAtom } from 'jotai';
 import type { IconProps } from 'phosphor-react-native';
-import { CaretRight, Eraser, FilePlus, Highlighter, Pen, PenNib, X } from 'phosphor-react-native';
+// One by one: the index of the package has 3000 modules, which every start of the app would run.
+import { CaretRight } from 'phosphor-react-native/src/icons/CaretRight';
+import { Eraser } from 'phosphor-react-native/src/icons/Eraser';
+import { FilePlus } from 'phosphor-react-native/src/icons/FilePlus';
+import { Highlighter } from 'phosphor-react-native/src/icons/Highlighter';
+import { Pen } from 'phosphor-react-native/src/icons/Pen';
+import { PenNib } from 'phosphor-react-native/src/icons/PenNib';
+import { X } from 'phosphor-react-native/src/icons/X';
 import type { ComponentType } from 'react';
 import { type LayoutChangeEvent, Pressable, View } from 'react-native';
 

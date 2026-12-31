@@ -3,20 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentInfo } from '@/features/storage/types';
 
 const files = vi.hoisted(() => ({
-  readDirectoryAsync: vi.fn(),
-  readAsStringAsync: vi.fn(),
   finishInterruptedWrites: vi.fn(async () => {}),
+  listNotes: vi.fn(),
+  drawThumbnail: vi.fn(),
 }));
-vi.mock('expo-file-system/legacy', () => ({
-  StorageAccessFramework: { readDirectoryAsync: files.readDirectoryAsync },
-  readAsStringAsync: files.readAsStringAsync,
-}));
+vi.mock('note-files', () => ({ ...files, writeNote: vi.fn() }));
+vi.mock('expo-file-system/legacy', () => ({}));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
-
-vi.mock('note-files', () => ({
-  finishInterruptedWrites: files.finishInterruptedWrites,
-  writeNote: vi.fn(),
-}));
+vi.mock('./thumbnail-tile', () => ({ thumbnailTile: () => ({ width: 4, height: 5, scale: 0.1 }) }));
 
 const mockVirtual = (path: string, factory: () => unknown) =>
   (vi.doMock as unknown as (...args: [string, () => unknown, { virtual: true }]) => void)(
@@ -37,10 +31,15 @@ const FOLDER = 'content://docs/tree/primary%3ANotes';
 const OLD = '2026-01-01T10-00-00.svg';
 const NEW = '2026-01-02T10-00-00.svg';
 const uriOf = (filename: string) => `${FOLDER}/document/primary%3ANotes%2F${filename}`;
+const note = (filename: string, thumbnail: string | null) => ({
+  uri: uriOf(filename),
+  filename,
+  thumbnail,
+});
 const queryKey = ['documents', FOLDER];
 
-/** Reads wait for the test, in the order they were asked for. */
-let reads: { uri: string; finish: (content: string) => void }[] = [];
+/** Pictures wait for the test, in the order they were asked for. */
+let drawings: { uri: string; finish: (thumbnail: string) => void }[] = [];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const openList = (client: QueryClient) =>
@@ -52,146 +51,122 @@ const openList = (client: QueryClient) =>
 const shown = (client: QueryClient) =>
   client
     .getQueryData<DocumentInfo[]>(queryKey)
-    ?.map((doc) => (doc.contentPending ? 'not read' : doc.svgContent));
+    ?.map((doc) => (doc.contentPending ? 'not drawn' : doc.thumbnail));
 
 describe('note list on Wave', () => {
   let client: QueryClient;
   beforeEach(() => {
-    reads = [];
+    vi.clearAllMocks();
+    drawings = [];
     client = new QueryClient();
-    files.readDirectoryAsync.mockResolvedValue([uriOf(OLD), uriOf(NEW), uriOf('readme.txt')]);
-    files.readAsStringAsync.mockImplementation(
-      (uri: string) => new Promise((finish) => reads.push({ uri, finish })),
+    files.listNotes.mockResolvedValue([note(OLD, null), note(NEW, null)]);
+    files.drawThumbnail.mockImplementation(
+      (uri: string) => new Promise((finish) => drawings.push({ uri, finish })),
     );
   });
 
-  it('reads nothing before the saves that a power loss cut off are finished', async () => {
+  it('lists nothing before the saves that a power loss cut off are finished', async () => {
     let finish = () => {};
     files.finishInterruptedWrites.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         finish = resolve;
       }),
     );
-    files.readDirectoryAsync.mockClear();
     openList(client);
     await settle();
-    expect(files.readDirectoryAsync).not.toHaveBeenCalled();
+    expect(files.listNotes).not.toHaveBeenCalled();
 
     finish();
     await settle();
-    expect(reads).toHaveLength(1);
+    expect(files.listNotes).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the names first and then the notes one by one, newest first', async () => {
+  it('shows the stored pictures in one step, and draws nothing', async () => {
+    files.listNotes.mockResolvedValue([note(OLD, 'old.png'), note(NEW, 'new.png')]);
+    const steps: unknown[] = [];
+    client.getQueryCache().subscribe(() => {
+      const now = shown(client);
+      if (now && JSON.stringify(now) !== JSON.stringify(steps.at(-1))) steps.push(now);
+    });
     openList(client);
     await settle();
-    expect(shown(client)).toEqual(['not read', 'not read']);
-    expect(reads.map((read) => read.uri)).toEqual([uriOf(NEW)]);
-
-    reads[0].finish('new');
-    await settle();
-    expect(shown(client)).toEqual(['new', 'not read']);
-    reads[1].finish('old');
-    await settle();
-    expect(shown(client)).toEqual(['new', 'old']);
+    expect(steps).toEqual([['new.png', 'old.png']]);
+    expect(files.drawThumbnail).not.toHaveBeenCalled();
     expect(client.isFetching()).toBe(0);
   });
 
-  it('keeps what is known while it reads again, and keeps the array when nothing changed', async () => {
+  it('draws the pictures that are missing one by one, newest first', async () => {
+    openList(client);
+    await settle();
+    expect(shown(client)).toEqual(['not drawn', 'not drawn']);
+    expect(drawings.map(({ uri }) => uri)).toEqual([uriOf(NEW)]);
+
+    drawings[0].finish('new.png');
+    await settle();
+    expect(shown(client)).toEqual(['new.png', 'not drawn']);
+    drawings[1].finish('');
+    await settle();
+    expect(shown(client)).toEqual(['new.png', '']);
+    expect(client.isFetching()).toBe(0);
+  });
+
+  it('keeps the array when nothing changed, and never shows a picture of an older version', async () => {
+    files.listNotes.mockResolvedValue([note(OLD, 'old.png'), note(NEW, 'new.png')]);
     const leave = openList(client);
-    await settle();
-    reads[0].finish('new');
-    await settle();
-    reads[1].finish('old');
     await settle();
     leave();
     const before = client.getQueryData(queryKey);
+    const leaveAgain = openList(client);
+    await settle();
+    expect(client.getQueryData(queryKey)).toBe(before);
+    leaveAgain();
 
+    files.listNotes.mockResolvedValue([note(OLD, null), note(NEW, 'new.png')]);
     openList(client);
     await settle();
-    expect(reads).toHaveLength(3);
-    expect(client.getQueryData(queryKey)).toBe(before);
-    reads[2].finish('new');
+    expect(shown(client)).toEqual(['new.png', 'not drawn']);
+    drawings[0].finish('old-2.png');
     await settle();
-    reads[3].finish('changed elsewhere');
-    await settle();
-    expect(shown(client)).toEqual(['new', 'changed elsewhere']);
+    expect(shown(client)).toEqual(['new.png', 'old-2.png']);
   });
 
-  it('stops reading when a note is opened and does not undo what was saved meanwhile', async () => {
+  it('stops drawing when a note is opened and does not undo what was saved meanwhile', async () => {
     const leave = openList(client);
     await settle();
-    reads[0].finish('new');
+    drawings[0].finish('new.png');
     await settle();
     leave();
-    expect(shown(client)).toEqual(['new', 'not read']);
-
-    client.setQueryData<DocumentInfo[]>(
-      queryKey,
-      (known) => known && withSavedDocument(known, { uri: uriOf(OLD), svgContent: 'just saved' }),
-    );
-    reads[1].finish('from before the save');
+    rememberSavedDocument(client, uriOf(NEW));
+    drawings[1].finish('from before the save');
     await settle();
-    expect(shown(client)).toEqual(['new', 'just saved']);
-    expect(reads).toHaveLength(2);
+    expect(shown(client)).toEqual(['not drawn', 'not drawn']);
+    expect(drawings).toHaveLength(2);
   });
 
   it('drops a note that is gone', async () => {
-    client.setQueryData(queryKey, withSavedDocument([], { uri: uriOf(NEW), svgContent: 'new' }));
-    files.readDirectoryAsync.mockResolvedValue([uriOf(OLD)]);
+    client.setQueryData(queryKey, withSavedDocument([], uriOf(NEW)));
+    files.listNotes.mockResolvedValue([note(OLD, 'old.png')]);
     openList(client);
     await settle();
-    expect(shown(client)).toEqual(['not read']);
+    expect(shown(client)).toEqual(['old.png']);
   });
 
-  it('reads the notes it does not know first, and then goes on where it was stopped', async () => {
-    // Names of its own: the reading order is remembered for as long as the app runs.
-    const [OLDEST, MIDDLE, NEWEST] = ['01', '02', '03'].map((day) => `2025-12-${day}T10-00-00.svg`);
-    files.readDirectoryAsync.mockResolvedValue([uriOf(OLDEST), uriOf(MIDDLE), uriOf(NEWEST)]);
-    const visit = async (finished: number) => {
-      const from = reads.length;
-      const leave = openList(client);
-      await settle();
-      for (let index = from; index < from + finished; index += 1) {
-        reads[index].finish('content');
-        await settle();
-      }
-      leave();
-      const visited = reads.slice(from).map((read) => read.uri);
-      // The read that was going on when the list was left: its result is not used.
-      reads.at(-1)?.finish('too late');
-      await settle();
-      return visited;
-    };
-
-    expect(await visit(1)).toEqual([uriOf(NEWEST), uriOf(MIDDLE)]);
-    expect(await visit(1)).toEqual([uriOf(MIDDLE), uriOf(OLDEST)]);
-    expect(await visit(1)).toEqual([uriOf(OLDEST), uriOf(NEWEST)]);
-    // All are known now, and short visits still get to every one of them.
-    expect(await visit(1)).toEqual([uriOf(NEWEST), uriOf(MIDDLE)]);
-    expect(await visit(1)).toEqual([uriOf(MIDDLE), uriOf(OLDEST)]);
-  });
-
-  it('keeps what it knows of a note that cannot be read, and shows an emptied one as empty', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    client.setQueryData(queryKey, withSavedDocument([], { uri: uriOf(NEW), svgContent: 'new' }));
-    files.readAsStringAsync.mockRejectedValue(new Error('unreadable'));
-    const leave = openList(client);
-    await settle();
-    expect(shown(client)).toEqual(['new', 'not read']);
-    leave();
-
-    files.readAsStringAsync.mockResolvedValue('');
+  it('goes on when one note cannot be drawn', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    files.drawThumbnail.mockRejectedValueOnce(new Error('unreadable'));
     openList(client);
     await settle();
-    expect(shown(client)).toEqual(['', '']);
-    vi.mocked(console.error).mockRestore();
+    drawings[0].finish('old.png');
+    await settle();
+    expect(shown(client)).toEqual(['not drawn', 'old.png']);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
   });
 
   it('starts afresh when the folder is chosen again after it could not be listed', async () => {
     const options = { queryKey, queryFn: knownDocumentsQuery(FOLDER), retry: false };
     client.setQueryData(queryKey, []);
-    files.readDirectoryAsync.mockRejectedValueOnce(new Error('no permission'));
+    files.listNotes.mockRejectedValueOnce(new Error('no permission'));
     const leave = new QueryObserver<DocumentInfo[]>(client, options).subscribe(() => {});
     await settle();
     leave();
@@ -208,17 +183,17 @@ describe('note list on Wave', () => {
   });
 
   it('puts a saved note in its place, whichever way its URI is spelled', () => {
-    const one = withSavedDocument([], { uri: uriOf(OLD), svgContent: 'old' });
-    const two = withSavedDocument(one, { uri: uriOf(NEW), svgContent: 'new' });
+    const one = withSavedDocument([], uriOf(OLD));
+    const two = withSavedDocument(one, uriOf(NEW));
     expect(two.map((doc) => doc.filename)).toEqual([NEW, OLD]);
 
-    const again = withSavedDocument(two, {
-      uri: decodeURIComponent(uriOf(OLD)),
-      svgContent: 'edited',
-    });
-    expect(again.map((doc) => [doc.uri, doc.svgContent])).toEqual([
-      [uriOf(NEW), 'new'],
-      [uriOf(OLD), 'edited'],
+    const again = withSavedDocument(
+      two.map((doc) => ({ ...doc, thumbnail: 'before.png', contentPending: false })),
+      decodeURIComponent(uriOf(OLD)),
+    );
+    expect(again.map((doc) => [doc.uri, doc.thumbnail])).toEqual([
+      [uriOf(NEW), 'before.png'],
+      [uriOf(OLD), undefined],
     ]);
   });
 
@@ -226,12 +201,12 @@ describe('note list on Wave', () => {
     const other = ['documents', 'content://docs/tree/primary%3ANotes2'];
     client.setQueryData(queryKey, []);
     client.setQueryData(other, []);
-    rememberSavedDocument(client, { uri: decodeURIComponent(uriOf(NEW)), svgContent: 'new' });
-    expect(shown(client)).toEqual(['new']);
+    rememberSavedDocument(client, decodeURIComponent(uriOf(NEW)));
+    expect(shown(client)).toEqual(['not drawn']);
     expect(client.getQueryData(other)).toEqual([]);
 
     const warn = vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
-    rememberSavedDocument(client, { uri: 'content://docs/tree/50% off', svgContent: '' });
+    rememberSavedDocument(client, 'content://docs/tree/50% off');
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

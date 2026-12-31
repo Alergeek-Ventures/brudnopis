@@ -3,8 +3,9 @@ import { MaterialIcons } from '@react-native-vector-icons/material-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { penBackend } from 'drawing-canvas';
 import { Redirect, router, useIsFocused } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { DocumentInfo } from '@/features/storage/types';
 import { formatDisplayName } from '@/features/storage/utilities/naming';
@@ -117,6 +118,12 @@ function NoteCard({
         <View style={{ aspectRatio: THUMBNAIL_ASPECT_RATIO }}>
           {item.svgContent ? (
             <NoteThumbnail svgContent={item.svgContent} />
+          ) : item.thumbnail ? (
+            <Image
+              source={{ uri: item.thumbnail }}
+              style={StyleSheet.absoluteFill}
+              fadeDuration={0}
+            />
           ) : item.contentPending ? null : (
             <View className="flex-1 items-center justify-center bg-gray-100">
               <Text className="text-sm text-gray-600">Empty</Text>
@@ -170,6 +177,12 @@ export function DocumentList() {
     handleOpenDocument,
     handleTrashDocuments,
   } = useDocumentList();
+
+  // Violation: useEffect to end the splash screen, which React does not own. The list is then the
+  // first thing on the panel. On Onyx the root layout ends it sooner.
+  useEffect(() => {
+    if (!isLoading) SplashScreen.hide();
+  }, [isLoading]);
 
   // ── Selection state ──────────────────────────────────────────
   const [selectedUris, setSelectedUris] = useState<Set<string>>(new Set());
@@ -309,6 +322,8 @@ export function DocumentList() {
           columnWrapperStyle={{ gap: 8 }}
           contentContainerStyle={{ padding: 12 }}
           estimatedItemSize={200}
+          // A bar that fades out makes the panel refresh for another second after the list is there.
+          persistentScrollbar
         />
       )}
     </View>

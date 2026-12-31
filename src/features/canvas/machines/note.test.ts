@@ -21,9 +21,11 @@ mockVirtual('@/features/svg/utilities/points', () => ({
   encodePoints: (points: unknown) => points,
 }));
 mockVirtual('@/features/svg/utilities/svg-parser', () => ({
-  parseSvgDocument: (svg: string) => ({
-    strokes: svg ? [{ points: [{ x: 0, y: 0, pressure: 1, t: 0 }], color: '#000', width: 1 }] : [],
+  readPackedDocument: (svg: string) => ({
+    strokes: svg ? [{ points: '0,0,1,0', color: '#000', width: 1 }] : [],
   }),
+  unpackStrokes: (packed: object[]) =>
+    packed.map((stroke) => ({ ...stroke, points: [{ x: 0, y: 0, pressure: 1, t: 0 }] })),
 }));
 mockVirtual('@/features/svg/utilities/svg-serializer', () => ({
   serializeSvgDocument: (strokes: unknown[]) => `<svg strokes="${strokes.length}"></svg>`,
@@ -72,6 +74,7 @@ const canvas = {
   stopDrawing: vi.fn(() => Promise.resolve()),
   clear: vi.fn(() => Promise.resolve()),
 };
+const noteLeft = vi.fn();
 const actors: Array<ReturnType<typeof createActor>> = [];
 const BACKENDS = ['wave', 'onyx'] as const;
 
@@ -88,6 +91,7 @@ const startNote = async (fileUri: string | null = null, navigate = vi.fn()) => {
   const strokesRef = { current: [] as Stroke[] };
   const actor = createActor(
     noteMachine.provide({
+      actions: { noteLeft },
       actors: {
         refetchAndNavigate: fromPromise(async () => {
           navigate();
@@ -543,6 +547,99 @@ describe('note persistence lifecycle', () => {
     await flush();
     expect(canvas.clear).toHaveBeenCalledTimes(1);
     expect(strokesRef.current).toEqual([]);
+  });
+
+  it('tells that the note was left only once it is saved', async () => {
+    const write = deferred<void>();
+    storage.saveDocument.mockReturnValueOnce(write.promise);
+    const { actor } = await startNote('saf://existing');
+    noteLeft.mockClear();
+    stroke(actor);
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledTimes(1);
+    expect(noteLeft).not.toHaveBeenCalled();
+    write.resolve();
+    await flush();
+    expect(noteLeft).toHaveBeenCalledTimes(1);
+  });
+  it('gives the file to the canvas as it is, and has its strokes before the pen is on', async () => {
+    const drawn = deferred<void>();
+    canvas.loadStrokes.mockReturnValueOnce(drawn.promise);
+    canvas.startDrawing.mockClear();
+    const { actor, strokesRef } = await startNote('saf://existing');
+    expect(actor.getSnapshot().value).toBe('restoring');
+    expect(canvas.loadStrokes).toHaveBeenLastCalledWith([
+      { points: '0,0,1,0', color: '#000', width: 1 },
+    ]);
+    expect(strokesRef.current).toHaveLength(1);
+    expect(canvas.startDrawing).not.toHaveBeenCalled();
+    drawn.resolve();
+    await flush();
+    expect(canvas.startDrawing).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().value).toEqual({ editing: 'clean' });
+  });
+
+  it('keeps a stroke that comes before the end of the restore, and saves it with the note', async () => {
+    const started = deferred<void>();
+    canvas.startDrawing.mockReturnValueOnce(started.promise);
+    const { actor, strokesRef } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    expect(actor.getSnapshot().value).toBe('restoring');
+    stroke(actor);
+    expect(strokesRef.current).toHaveLength(2);
+    started.resolve();
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: 'dirty' });
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://existing', '<svg strokes="2"></svg>');
+  });
+
+  it('keeps such a stroke when the pen then fails to start', async () => {
+    const started = deferred<void>();
+    canvas.startDrawing.mockReturnValueOnce(started.promise);
+    const { actor, strokesRef } = await startNote('saf://existing');
+    vi.useFakeTimers();
+    stroke(actor);
+    canvas.loadStrokes.mockClear();
+    started.reject(new Error('no view'));
+    await flush();
+    expect(strokesRef.current).toHaveLength(2);
+    expect(canvas.loadStrokes.mock.lastCall as unknown as [unknown[]]).toEqual([
+      [expect.anything(), expect.anything()],
+    ]);
+    expect(actor.getSnapshot().value).toEqual({ editing: 'dirty' });
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://existing', '<svg strokes="2"></svg>');
+  });
+  it('saves such a stroke with the note when the app is left before the end of the restore', async () => {
+    const started = deferred<void>();
+    canvas.startDrawing.mockReturnValueOnce(started.promise);
+    const { actor } = await startNote('saf://existing');
+    stroke(actor);
+    actor.send({ type: 'APP_BACKGROUND' });
+    await flush();
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://existing', '<svg strokes="2"></svg>');
+    started.resolve();
+    await flush();
+    expect(actor.getSnapshot().value).toEqual({ editing: { backgrounded: 'surfaceAlive' } });
+  });
+
+  it('has the strokes of a note that finished loading in the background', async () => {
+    const file = deferred<string>();
+    storage.loadDocument.mockReturnValueOnce(file.promise);
+    const { actor, strokesRef } = await startNote('saf://existing');
+    actor.send({ type: 'APP_BACKGROUND' });
+    file.resolve('<svg>existing</svg>');
+    await flush();
+    expect(strokesRef.current).toHaveLength(1);
+    actor.send({ type: 'STROKE_END', points: '0,0,1,1', color: '#000', width: 2 });
+    await flush();
+    await flush();
+    expect(storage.saveDocument).toHaveBeenCalledWith('saf://existing', '<svg strokes="2"></svg>');
   });
 
   it('starts a new note from one that could not be opened', async () => {

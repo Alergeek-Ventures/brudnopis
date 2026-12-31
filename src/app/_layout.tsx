@@ -1,6 +1,7 @@
 import '../global.css';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { penBackend } from 'drawing-canvas';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +16,8 @@ import { UnsupportedDeviceScreen } from '@/features/device-gate/components/unsup
 import { isBooxDevice } from '@/features/device-gate/utilities/device-check';
 
 SplashScreen.preventAutoHideAsync();
+
+const LONGEST_SPLASH_MS = 1500;
 
 /** A link that starts the app with a note has the list under it, to close the note to. */
 export const unstable_settings = { anchor: 'index' };
@@ -41,7 +44,9 @@ function HydrateAtoms({ children }: { children: ReactNode }) {
 
 export default function RootLayout() {
   useEffect(() => {
-    SplashScreen.hideAsync();
+    // On Wave the list hides it once it has the notes. This is for a list that takes too long.
+    if (penBackend !== 'wave') SplashScreen.hide();
+    else setTimeout(SplashScreen.hide, LONGEST_SPLASH_MS);
   }, []);
 
   if (!isBooxDevice) {

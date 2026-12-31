@@ -1,4 +1,5 @@
-import { format, parse } from 'date-fns';
+import { format } from 'date-fns/format';
+import { parse } from 'date-fns/parse';
 
 /** Filesystem-safe ISO-ish pattern: "2026-03-16T14-30-00" */
 const FILENAME_FORMAT = "yyyy-MM-dd'T'HH-mm-ss";

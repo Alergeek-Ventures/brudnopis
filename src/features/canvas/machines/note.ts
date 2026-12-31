@@ -6,7 +6,11 @@ import { type ActorRefFrom, and, assign, fromCallback, fromPromise, not, setup }
 import { createDocument, loadDocument, saveDocument } from '@/features/storage/utilities/storage';
 import type { BackgroundPattern, Stroke, StrokeStyle } from '@/features/svg/types';
 import { decodePoints, encodePoints } from '@/features/svg/utilities/points';
-import { parseSvgDocument } from '@/features/svg/utilities/svg-parser';
+import {
+  type PackedStroke,
+  readPackedDocument,
+  unpackStrokes,
+} from '@/features/svg/utilities/svg-parser';
 import { serializeSvgDocument } from '@/features/svg/utilities/svg-serializer';
 
 // ── Constants ──────────────────────────────────────────────────
@@ -25,8 +29,8 @@ type NoteMachineContext = {
   backgroundPattern: BackgroundPattern;
   strokesRef: MutableRefObject<Stroke[]>;
   canvasRef: MutableRefObject<DrawingCanvasRef | null>;
-  /** Strokes parsed from SVG, held between loading and restoring states. */
-  loadedStrokes: Stroke[];
+  /** Strokes from the SVG, held between loading and restoring states. */
+  loadedStrokes: PackedStroke[];
   /** Monotonically increasing generation of accepted edits. */
   revision: number;
   /** Snapshot and generation currently being written. */
@@ -45,13 +49,12 @@ type NoteMachineContext = {
 // ── Actors (async operations) ──────────────────────────────────
 
 const loadDoc = fromPromise(async ({ input }: { input: { fileUri: string | null } }) => {
-  if (!input.fileUri) return parseSvgDocument('');
-  const svg = await loadDocument(input.fileUri);
-  return parseSvgDocument(svg);
+  if (!input.fileUri) return readPackedDocument('');
+  return readPackedDocument(await loadDocument(input.fileUri));
 });
 
 /**
- * Restore strokes to the native canvas and start raw drawing.
+ * Show the strokes of the file on the native canvas and start raw drawing.
  *
  * Guaranteed sequence:
  * 1. loadStrokes — renders saved strokes to the offscreen bitmap and blits
@@ -59,6 +62,9 @@ const loadDoc = fromPromise(async ({ input }: { input: { fileUri: string | null 
  *    physically displays the strokes.
  * 2. startDrawing — opens Onyx SDK raw drawing mode, freezing the screen
  *    for normal Android rendering but enabling low-latency stylus input.
+ *
+ * strokesRef gets the strokes at once, before anything is awaited, so nothing can save the note
+ * without them. Decoding them takes long for a large note, and the native side draws meanwhile.
  */
 const restoreAndStart = fromPromise(
   async ({
@@ -67,25 +73,16 @@ const restoreAndStart = fromPromise(
   }: {
     input: {
       canvasRef: MutableRefObject<DrawingCanvasRef | null>;
-      strokes: Stroke[];
+      strokesRef: MutableRefObject<Stroke[]>;
+      strokes: PackedStroke[];
     };
     signal: AbortSignal;
   }) => {
     const canvas = input.canvasRef.current;
+    const shown = input.strokes.length > 0 ? canvas?.loadStrokes(input.strokes) : undefined;
+    input.strokesRef.current = unpackStrokes(input.strokes);
     if (!canvas) throw new Error('Canvas ref is null during restore');
-
-    if (input.strokes.length > 0) {
-      const nativeStrokes: NativeStrokeData[] = input.strokes.map((s) => ({
-        points: encodePoints(s.points),
-        color: s.color,
-        width: s.width,
-        // Only include style when defined — sending undefined through the
-        // Expo Modules bridge into Kotlin Map<String, Any> can cause issues
-        // since Any is non-nullable.
-        ...(s.style && { style: s.style }),
-      }));
-      await canvas.loadStrokes(nativeStrokes);
-    }
+    await shown;
 
     // The app was left meanwhile.
     if (signal.aborted) return;
@@ -379,6 +376,11 @@ export const noteMachine = setup({
       foregroundRestoreNeeded: () => false,
       surfaceRecreated: () => false,
     }),
+    /** Provided at runtime: the app was left, and the note is saved unless its save failed. */
+    noteLeft: () => {},
+    takeLoadedStrokes: ({ context }) => {
+      context.strokesRef.current = unpackStrokes(context.loadedStrokes);
+    },
     recordStroke: assign(({ context, event }) => {
       if (event.type !== 'STROKE_END') return {};
       const points = decodePoints(event.points);
@@ -558,14 +560,7 @@ export const noteMachine = setup({
                 input: ({ context }) => ({ fileUri: context.fileUri }),
                 onDone: {
                   target: 'done',
-                  actions: [
-                    ({ context, event }) => {
-                      context.strokesRef.current = event.output.strokes;
-                    },
-                    assign({
-                      loadedStrokes: ({ event }) => event.output.strokes,
-                    }),
-                  ],
+                  actions: assign({ loadedStrokes: ({ event }) => event.output.strokes }),
                 },
                 onError: {
                   target: '#note.error',
@@ -598,7 +593,7 @@ export const noteMachine = setup({
           // Draw the note and start the pen on the return.
           guard: 'isCurrentlyBackgrounded',
           target: '#note.editing.backgrounded',
-          actions: 'markSurfaceRecreated',
+          actions: ['takeLoadedStrokes', 'markSurfaceRecreated'],
         },
         { target: 'restoring' },
       ],
@@ -619,20 +614,32 @@ export const noteMachine = setup({
         src: 'restoreAndStart',
         input: ({ context }) => ({
           canvasRef: context.canvasRef,
+          strokesRef: context.strokesRef,
           strokes: context.loadedStrokes,
         }),
-        onDone: {
-          target: 'editing',
-          actions: 'clearRestoreFlags',
-        },
-        onError: {
-          // Canvas ref was null despite CANVAS_READY having fired — the
-          // surface may have been transiently destroyed. Wait for a new
-          // CANVAS_READY and retry instead of dead-ending in error.
-          target: 'waitingForCanvasRetry',
-        },
+        onDone: [
+          { guard: 'hasUnsavedChanges', target: 'editing.dirty', actions: 'clearRestoreFlags' },
+          { target: 'editing', actions: 'clearRestoreFlags' },
+        ],
+        onError: [
+          {
+            // The pen was on after all. A retry would start from the file again, without the stroke.
+            guard: 'hasUnsavedChanges',
+            target: 'editing.resumingFresh',
+            actions: 'markSurfaceRecreated',
+          },
+          {
+            // Canvas ref was null despite CANVAS_READY having fired — the
+            // surface may have been transiently destroyed. Wait for a new
+            // CANVAS_READY and retry instead of dead-ending in error.
+            target: 'waitingForCanvasRetry',
+          },
+        ],
       },
       on: {
+        // The pen may be on already while the end of the restore is on its way here.
+        STROKE_END: { actions: 'recordStroke' },
+        ERASE_END: { actions: 'recordErase' },
         // The pen has not been started, or is paused here. The return starts it.
         APP_BACKGROUND: {
           target: '#note.saving.pausing',
@@ -745,6 +752,7 @@ export const noteMachine = setup({
         // Compound state tracks whether the SurfaceView surface was
         // destroyed and recreated (CANVAS_READY while backgrounded).
         backgrounded: {
+          entry: 'noteLeft',
           initial: 'surfaceAlive',
           states: {
             surfaceAlive: {

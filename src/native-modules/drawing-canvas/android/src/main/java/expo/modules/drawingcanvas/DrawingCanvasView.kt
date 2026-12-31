@@ -772,20 +772,56 @@ class DrawingCanvasView(
 
     /**
      * Deserialize a packed point string back to a list of [x, y, pressure, timestamp].
-     * Inverse of serializePoints. Returns empty list for empty/invalid input.
+     * Inverse of serializePoints. Returns an empty list for empty input, and for any point with
+     * fewer than four fields, exactly as decodePoints in JS does: the two sides count the strokes
+     * of a note alike, and an erase reports their indices.
+     *
+     * Reads in place. A large note has 80,000 points, and split() made six objects of each.
      */
     private fun deserializePoints(packed: String): List<FloatArray> {
         if (packed.isEmpty()) return emptyList()
-        return packed.split(';').mapNotNull { segment ->
-            val parts = segment.split(',')
-            if (parts.size < 4) null
-            else floatArrayOf(
-                parts[0].toFloat(),
-                parts[1].toFloat(),
-                parts[2].toFloat(),
-                parts[3].toFloat()
-            )
+        val points = ArrayList<FloatArray>(packed.length / 14)
+        var start = 0
+        while (start <= packed.length) {
+            val end = packed.indexOf(';', start).let { if (it < 0) packed.length else it }
+            val point = FloatArray(4)
+            var from = start
+            for (field in 0..3) {
+                val comma = packed.indexOf(',', from).let { if (it < 0 || it > end) end else it }
+                if (field < 3 && comma == end) return emptyList()
+                point[field] = parseNumber(packed, from, comma)
+                from = comma + 1
+            }
+            points.add(point)
+            start = end + 1
         }
+        return points
+    }
+
+    /** The number at [from, to). Anything but plain digits with a sign and a point is left to Kotlin. */
+    private fun parseNumber(text: String, from: Int, to: Int): Float {
+        var index = from
+        val negative = index < to && text[index] == '-'
+        if (negative) index++
+        val first = index
+        var digits = 0L
+        var scale = 1.0
+        var hasPoint = false
+        if (first == to && negative) return Float.NaN
+        while (index < to) {
+            val c = text[index]
+            if (c in '0'..'9' && index - first < 17) {
+                digits = digits * 10 + (c - '0')
+                if (hasPoint) scale *= 10
+            } else if (c == '.' && !hasPoint) {
+                hasPoint = true
+            } else {
+                return text.substring(from, to).trim().toFloatOrNull() ?: Float.NaN
+            }
+            index++
+        }
+        val value = (digits / scale).toFloat()
+        return if (negative) -value else value
     }
 
     // ── Public API ─────────────────────────────────────────────────
@@ -881,7 +917,7 @@ class DrawingCanvasView(
     fun loadStrokes(strokeMaps: List<Map<String, Any>>) {
         val canvas = bitmapCanvas ?: return
         val bmp = bitmap ?: return
-        android.util.Log.d("DrawingCanvas", "loadStrokes: ${strokeMaps.size} strokes to load")
+        val startedAt = SystemClock.elapsedRealtime()
         drawBackground(canvas, bmp.width, bmp.height)
 
         // Clear and rebuild the retained stroke list
@@ -932,6 +968,7 @@ class DrawingCanvasView(
         // Just blit to surface — raw drawing is not active yet at this point.
         // The JS-side machine calls startDrawing() after this completes.
         drawBitmapToSurface()
+        android.util.Log.i("DrawingCanvas", "loadStrokes: ${strokes.size} strokes in ${SystemClock.elapsedRealtime() - startedAt} ms")
     }
 
     /** Strokes on the bitmap. They outlive the surface, but not this view. */

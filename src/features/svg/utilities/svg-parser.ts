@@ -8,8 +8,26 @@ export type ParsedDocument = {
   backgroundPattern: BackgroundPattern;
 };
 
+/** A stroke as it is in the file, which is also how the native canvas takes it. */
+export type PackedStroke = Omit<Stroke, 'points'> & { points: string };
+
+export type PackedDocument = Omit<ParsedDocument, 'strokes'> & { strokes: PackedStroke[] };
+
+/** Parse an SVG document string back into strokes and metadata, see readPackedDocument. */
+export function parseSvgDocument(svg: string): ParsedDocument {
+  const { strokes, backgroundPattern } = readPackedDocument(svg);
+  return { strokes: unpackStrokes(strokes), backgroundPattern };
+}
+
+/** Decodes the points. Strokes without valid points are left out, here and by the native canvas. */
+export function unpackStrokes(packed: PackedStroke[]): Stroke[] {
+  return packed
+    .map((stroke) => ({ ...stroke, points: decodePoints(stroke.points) }))
+    .filter((stroke) => stroke.points.length > 0);
+}
+
 /**
- * Parse an SVG document string back into strokes and metadata.
+ * Find the strokes and the metadata of an SVG document string, without decoding the points.
  *
  * Constraint: this parser only handles SVG produced by our own svg-serializer.
  * It uses regex to extract self-closing <path .../> elements. This will break
@@ -27,8 +45,8 @@ export type ParsedDocument = {
  *
  * Returns empty strokes array and "blank" background for invalid/empty SVG.
  */
-export function parseSvgDocument(svg: string): ParsedDocument {
-  const strokes: Stroke[] = [];
+export function readPackedDocument(svg: string): PackedDocument {
+  const strokes: PackedStroke[] = [];
 
   const bgMatch = /data-background="([^"]*)"/.exec(svg);
   const backgroundPattern: BackgroundPattern =
@@ -43,9 +61,6 @@ export function parseSvgDocument(svg: string): ParsedDocument {
     const dataPointsMatch = /data-points="([^"]*)"/.exec(attrs);
     if (!dataPointsMatch) continue; // skip paths without data-points
 
-    const points = decodePoints(dataPointsMatch[1]);
-    if (points.length === 0) continue;
-
     const colorMatch = /\sstroke="([^"]*)"/.exec(attrs);
     const color = colorMatch ? colorMatch[1] : '#000000';
 
@@ -59,7 +74,7 @@ export function parseSvgDocument(svg: string): ParsedDocument {
         ? styleMatch[1]
         : undefined;
 
-    strokes.push({ points, color, width, ...(style && { style }) });
+    strokes.push({ points: dataPointsMatch[1], color, width, ...(style && { style }) });
   }
 
   return { strokes, backgroundPattern };

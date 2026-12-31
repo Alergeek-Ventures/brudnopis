@@ -1,6 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readAsStringAsync, StorageAccessFramework } from 'expo-file-system/legacy';
-import { finishInterruptedWrites, writeNote } from 'note-files';
+import {
+  finishInterruptedWrites,
+  type ListedNote,
+  drawThumbnail as nativeDrawThumbnail,
+  listNotes as nativeListNotes,
+  writeNote,
+} from 'note-files';
 
 import type { DocumentInfo } from '../types';
 import { generateFilename, parseFilenameToDate } from './naming';
@@ -67,6 +73,19 @@ export function extractFilename(uri: string): string {
   const lastPathSep = lastSegment.lastIndexOf('/');
   return lastPathSep >= 0 ? lastSegment.substring(lastPathSep + 1) : lastSegment;
 }
+
+export type { ListedNote };
+
+/** Size of a thumbnail in pixels, and of a canvas pixel on it. */
+export type ThumbnailTile = { width: number; height: number; scale: number };
+
+/** All .svg documents in the given folder, with the pictures that are up to date. Reads no note. */
+export const listNotes = (folderUri: string, tile: ThumbnailTile): Promise<ListedNote[]> =>
+  nativeListNotes(ensureSafUriEncoded(folderUri), tile.width, tile.height, tile.scale);
+
+/** Draw a note as it is in the file. Resolves with the address of the picture, '' without strokes. */
+export const drawThumbnail = (fileUri: string, tile: ThumbnailTile): Promise<string> =>
+  nativeDrawThumbnail(ensureSafUriEncoded(fileUri), tile.width, tile.height, tile.scale);
 
 /**
  * List all .svg documents in the given folder.
