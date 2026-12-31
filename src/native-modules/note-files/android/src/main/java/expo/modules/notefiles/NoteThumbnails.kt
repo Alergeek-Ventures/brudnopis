@@ -8,8 +8,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -65,6 +67,7 @@ internal class NoteThumbnails(private val context: Context) {
         val (name, version) = describe(note)
         val picture = picture(name, version, tile)
         if (picture.exists()) return address(picture)
+        val startedAt = SystemClock.elapsedRealtime()
 
         val svg = resolver.openInputStream(note)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: throw IOException("Note cannot be read")
@@ -77,6 +80,7 @@ internal class NoteThumbnails(private val context: Context) {
         val isWritten = unfinished.outputStream().use { !hasStrokes || bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         if (!isWritten || !unfinished.renameTo(picture)) throw IOException("Picture cannot be stored")
+        Log.i("NoteFiles", "thumbnail: ${svg.length} characters in ${SystemClock.elapsedRealtime() - startedAt} ms")
         return address(picture)
     }
 
@@ -103,10 +107,12 @@ internal class NoteThumbnails(private val context: Context) {
         var start = svg.indexOf("<path ")
         while (start >= 0) {
             val end = svg.indexOf('>', start).let { if (it < 0) svg.length else it }
+            // Cut out first: an attribute that is not there would be looked for through the whole note.
+            val tag = svg.substring(start, end)
             fun attribute(name: String): String? {
-                val from = svg.indexOf(" $name=\"", start).let { if (it < 0 || it > end) return null else it + name.length + 3 }
-                val to = svg.indexOf('"', from).let { if (it < 0 || it > end) return null else it }
-                return svg.substring(from, to)
+                val from = tag.indexOf(" $name=\"").let { if (it < 0) return null else it + name.length + 3 }
+                val to = tag.indexOf('"', from).let { if (it < 0) return null else it }
+                return tag.substring(from, to)
             }
             path.rewind()
             if (attribute("data-points")?.let { addPoints(it, path, 1 / scale) } == true) {
@@ -131,8 +137,9 @@ internal class NoteThumbnails(private val context: Context) {
             val comma = points.indexOf(',', start)
             val second = points.indexOf(',', comma + 1)
             if (comma < 0 || second < 0 || second > end) return false
-            val x = points.substring(start, comma).toFloatOrNull() ?: return false
-            val y = points.substring(comma + 1, second).toFloatOrNull() ?: return false
+            val x = number(points, start, comma)
+            val y = number(points, comma + 1, second)
+            if (x.isNaN() || y.isNaN()) return false
             if (start == 0) {
                 path.moveTo(x, y)
                 path.lineTo(x, y) // a dot, if nothing follows
@@ -147,6 +154,18 @@ internal class NoteThumbnails(private val context: Context) {
             start = end + 1
         }
         return points.isNotEmpty()
+    }
+
+    /** The number at [from, to), NaN if there is none. Whole pixels, as the app writes them, without a copy. */
+    private fun number(text: String, from: Int, to: Int): Float {
+        if (to - from !in 1..9) return text.substring(from, to).toFloatOrNull() ?: Float.NaN
+        var value = 0
+        for (index in from until to) {
+            val c = text[index]
+            if (c !in '0'..'9') return text.substring(from, to).toFloatOrNull() ?: Float.NaN
+            value = value * 10 + (c - '0')
+        }
+        return value.toFloat()
     }
 
     private companion object {
